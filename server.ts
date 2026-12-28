@@ -7,7 +7,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { z } from "zod";
 import { aerial } from "./src/aerial.ts";
 import { googleOn, map as googleMap, street } from "./src/google.ts";
-import { confirmed, getExport, note, standing, react, recall, saveExport, type Listing, type Memory } from "./src/memory.ts";
+import { confirmed, dropped, getExport, restore, note, standing, react, recall, saveExport, type Listing, type Memory } from "./src/memory.ts";
 import { checks, count, everyMatch, findAddress, findPlace, getHomes, HOMES_TOTAL, DEFAULT_MILES, inArea, milesBetween, pattern, search, settle, whatIf, type Criteria, type Home } from "./src/homes.ts";
 
 // Keep this address fixed. ChatGPT opens its own stored copy of the card, and pointing it at a new address can leave it with none.
@@ -138,7 +138,7 @@ function createNespresso(origin: string) {
           out.structuredContent.places_checked = places;
           out.structuredContent.places_note = "Reuse these by passing set instead of places or corners. These are only the places you sent, so don't imply they are all there are.";
         }
-        log(`tool ${name} ${Math.round(performance.now() - started)}ms${out.isError ? ` refused: ${out.content[0].text}` : ""}`);
+        log(`tool ${name}${args.stage || args.purpose ? ` ${args.stage ?? args.purpose}` : ""}${args.wishes ? `, ${args.wishes.length} to research` : ""}${args.findings ? `, ${args.findings.length} findings` : ""} ${Math.round(performance.now() - started)}ms${out.isError ? ` refused: ${out.content[0].text}` : ""}`);
         return out;
       } catch (error) {
         log(`tool ${name} FAILED ${(error as Error)?.stack ?? error}`);
@@ -190,7 +190,9 @@ function createNespresso(origin: string) {
     },
   }, ({ criteria, wishes, purpose, size = 20, more, user_asked_for_matches, liked_ids, passed_ids, exclude_ids = [] }, memory, remembers) => {
     react(memory, liked_ids, passed_ids);
-    memory.wishes = wishes;
+    const gone = dropped(memory, criteria, wishes);
+    if (gone.length) return problem(`Nothing was searched yet, because this leaves out something from the last search: ${gone.join("; ")}. If the user didn't ask to drop it, send this again with it included. If they did, or this is a new search, send exactly the same call again and it will go through.`);
+    memory.criteria = criteria; memory.wishes = wishes;
     // ChatGPT sometimes jumps to the list, so deal sample cards first unless the user has seen some or asked to skip them
     const early = purpose === "list" && remembers && !user_asked_for_matches && !memory.shown.size && !memory.liked.size && !memory.passed.size;
     if (early) purpose = "sample";
@@ -264,7 +266,9 @@ function createNespresso(origin: string) {
     },
     _meta: { ui: { resourceUri: WIDGET }, "openai/outputTemplate": WIDGET, "openai/toolInvocation/invoking": "Laying out homes", "openai/toolInvocation/invoked": "Homes ready" },
   }, ({ stage, home_ids, wishes, user_accepts_unconfirmed, only_these, criteria, reading, findings = [], listings = [] }, memory) => {
-    if (wishes) memory.wishes = wishes;
+    // the last search decides what every card has to meet
+    criteria = restore(memory, criteria);
+    if (wishes && !(memory.criteria && memory.wishes.length)) memory.wishes = wishes;
     const sample = stage === "sample";
     let left_out = 0;
     // a claim that a home is on the market needs a page behind it; once given, it holds for the rest of the conversation
@@ -318,6 +322,8 @@ function createNespresso(origin: string) {
     inputSchema: { criteria: Criteria, liked_ids: z.array(HomeId).max(60).optional(), passed_ids: z.array(HomeId).max(100).optional() },
   }, ({ criteria, liked_ids, passed_ids }, memory) => {
     react(memory, liked_ids, passed_ids);
+    const gone = dropped(memory, criteria);
+    if (gone.length) return problem(`Nothing was exported yet, because this leaves out something from the last search: ${gone.join("; ")}. If the user didn't ask to drop it, send this again with it included. If they did, or this is a new search, send exactly the same call again and it will go through.`);
     const { matches } = count(criteria);
     if (!matches && !memory.liked.size) return reply({ matches }, "Nothing fits, so there is nothing to export. Call explain_limits and offer the most useful change.");
     return reply({ matches, liked: memory.liked.size, passed_on: memory.passed.size, download_url: exportUrl(criteria, memory) },
@@ -330,6 +336,7 @@ function createNespresso(origin: string) {
     inputSchema: { criteria: Criteria, liked_ids: z.array(HomeId).max(60), passed_ids: z.array(HomeId).max(100), reasons: z.string().max(500).optional().describe("Anything the user said about why") },
   }, ({ criteria, liked_ids, passed_ids, reasons }, memory) => {
     react(memory, liked_ids, passed_ids);
+    criteria = restore(memory, criteria);
     memory.rounds++;
     // judge on every reaction in this conversation, not only the latest round
     const liked = getHomes([...memory.liked]), passed = getHomes([...memory.passed]);

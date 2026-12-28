@@ -2,11 +2,12 @@
 // ChatGPT sends an anonymous conversation id with every call. Kept in memory only: a restart forgets it,
 // and then the ids ChatGPT passes along are the fallback.
 import { randomUUID } from "node:crypto";
+import type { Criteria } from "./homes.ts";
 export type Listing = { status: "for_sale" | "pending" | "recently_sold" | "not_listed"; price?: number; source_url?: string };
 export type Finding = { wish: string; verdict: "yes" | "no" | "unclear"; note: string; source_url?: string };
-export type Memory = { listings: Map<string, Listing>; wishes: string[]; findings: Map<string, Finding[]>; shown: Set<string>; liked: Set<string>; passed: Set<string>; list: string[]; listed: Set<string>; rounds: number };
+export type Memory = { listings: Map<string, Listing>; criteria: Criteria | null; asked: string; wishes: string[]; findings: Map<string, Finding[]>; shown: Set<string>; liked: Set<string>; passed: Set<string>; list: string[]; listed: Set<string>; rounds: number };
 const sessions = new Map<string, Memory>();
-const fresh = (): Memory => ({ listings: new Map(), wishes: [], findings: new Map(), shown: new Set(), liked: new Set(), passed: new Set(), list: [], listed: new Set(), rounds: 0 });
+const fresh = (): Memory => ({ listings: new Map(), criteria: null, asked: "", wishes: [], findings: new Map(), shown: new Set(), liked: new Set(), passed: new Set(), list: [], listed: new Set(), rounds: 0 });
 
 export function recall(session: unknown): Memory {
   if (typeof session !== "string" || !session) return fresh();
@@ -30,6 +31,28 @@ export function standing(m: Memory, id: string, wish: string): Finding {
 export const confirmed = (m: Memory, id: string) => m.wishes.every((w) => standing(m, id, w).verdict === "yes");
 export function note(m: Memory, id: string, f: Finding) {
   m.findings.set(id, [...(m.findings.get(id) ?? []).filter((x) => plain(x.wish) !== plain(f.wish)), f]);
+}
+
+const PLACE = ["near", "area", "outline", "close_to"] as const;
+const placed = (c: Criteria) => PLACE.some((k) => c[k]);
+/** The last search's criteria that this one leaves out. Moving to another place, or changing a number, isn't leaving one out. */
+function missing(was: Criteria, now: Criteria): (keyof Criteria)[] {
+  return (Object.keys(was) as (keyof Criteria)[]).filter((k) => was[k] != null && was[k] !== false && now[k] == null && k !== "radius_miles" && !((PLACE as readonly string[]).includes(k) && placed(now)));
+}
+/** Puts back whatever ChatGPT forgot to resend since the last search. */
+export function restore(m: Memory, now: Criteria): Criteria {
+  if (!m.criteria) return now;
+  const out: any = { ...now };
+  for (const k of missing(m.criteria, now)) { out[k] = m.criteria[k]; if (k === "near") out.radius_miles ??= m.criteria.radius_miles; }
+  return out;
+}
+const alike = (a: string, b: string) => plain(a) === plain(b) || plain(a).split(" ").some((w) => w.length > 3 && plain(b).split(" ").includes(w));
+/** Names what a new search dropped since the last one. Sending the same search again confirms it was on purpose. */
+export function dropped(m: Memory, now: Criteria, wishes?: string[]): string[] {
+  const gone = m.criteria ? [...missing(m.criteria, now).map((k) => `${k}: ${JSON.stringify(m.criteria![k])}`), ...(wishes ? m.wishes.filter((w) => !wishes.some((x) => alike(w, x))).map((w) => `wish: ${w}`) : [])] : [];
+  const asked = JSON.stringify([now, wishes]);
+  if (gone.length && m.asked !== asked) { m.asked = asked; return gone; }
+  m.asked = ""; return [];
 }
 
 export function react(m: Memory, liked: string[] = [], passed: string[] = []) {

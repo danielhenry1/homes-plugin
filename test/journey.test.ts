@@ -100,9 +100,11 @@ test("a home never comes back while refining, even if ChatGPT forgets to say so,
   assert.equal(shown.data.homes.length, 20, "the rest of the list is added");
   assert.equal(shown.data.homes.filter((h: any) => h.liked).length, 4);
 
-  const more = await call("search_homes", { criteria: kiln, purpose: "list", more: true }, chat);
+  const more = await call("search_homes", { criteria: { ...kiln, min_lot_sqft: 4000 }, purpose: "list", more: true }, chat);
   assert.ok(more.data.homes.length === 20 && !more.data.homes.some((h: any) => listed.includes(h.id) || passed.includes(h.id)));
-  const other = await call("search_homes", { criteria: { area: "Evanston" }, purpose: "list" }, chat);
+  const elsewhere = () => call("search_homes", { criteria: { area: "Evanston" }, purpose: "list" }, chat);
+  assert.ok((await elsewhere()).isError, "dropping every filter at once is questioned");
+  const other = await elsewhere();
   assert.ok(other.data.homes.every((h: any) => h.area === "Evanston"), "likes don't follow the user to a different place");
   const stranger = await call("search_homes", { criteria: kiln, purpose: "sample" }, "chat-2");
   assert.ok(stranger.data.homes.some((h: any) => seen.has(h.id)), "conversations don't share memory");
@@ -197,6 +199,25 @@ test("cards only show homes confirmed on every wish the records can't check", as
   assert.ok(anyway.data.homes.every((h: any) => h.checks.some((x: any) => x.meets === "unknown")), "marked unknown, not passed off as meeting it");
   const list = await call("search_homes", { criteria: c, wishes, purpose: "list" }, chat);
   assert.deepEqual(list.data.homes.slice(0, 2).map((h: any) => h.id), [ids[0], ids[4]], "the liked home, then the confirmed one");
+});
+
+test("a criterion ChatGPT forgets is flagged, and dropped only on purpose", async () => {
+  const chat = "forgetful", wishes = ["Swimming pool"], { garage, ...without } = kiln, find = (criteria: any, w = wishes) => call("search_homes", { criteria, wishes: w, purpose: "sample" }, chat);
+  assert.ok(!(await find(kiln)).isError);
+  const flagged = await find(without);
+  assert.ok(flagged.isError && /garage: true/.test(flagged.content[0].text) && !/min_bedrooms/.test(flagged.content[0].text));
+  assert.ok(!(await find({ ...kiln, min_bedrooms: 4 })).isError, "putting it back goes through, and changing a number isn't dropping it");
+  assert.ok(/wish: Swimming pool/.test((await find(kiln, [])).content[0].text));
+  assert.ok(!(await find(kiln, ["Pool in the yard"])).isError, "rewording a wish isn't dropping it");
+  assert.ok(!(await find({ ...without, near: undefined, radius_miles: undefined, area: "Evanston", garage: true })).isError, "moving somewhere else isn't dropping the place");
+  assert.ok((await find({ area: "Evanston" })).isError);
+  const meant = await find({ area: "Evanston" });
+  assert.ok(!meant.isError && meant.data.homes_left_after_each_step.length === 2, "the same call again confirms it");
+
+  // the cards are held to the last search, whatever ChatGPT sends with them
+  const c2 = "forgetful-2", s = await call("search_homes", { criteria: kiln, purpose: "sample" }, c2), shown = await call("show_homes", { stage: "sample", home_ids: s.data.homes.map((h: any) => h.id), criteria: {} }, c2);
+  assert.equal(shown.data.homes[0].checks.length, 5);
+  assert.ok((await call("export_maybes", { criteria: {} }, c2)).isError);
 });
 
 test("listings match to homes in one call, and a for-sale tag sticks", async () => {
