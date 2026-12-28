@@ -59,6 +59,8 @@ export function rules(c: Criteria): Rule[] {
   }
   if (c.area) add("area", `In ${c.area}`, "(chicago_neighborhood LIKE ? ESCAPE '\\' OR city LIKE ? ESCAPE '\\' OR zip = ?)", [c.area.trim(), c.area.trim(), c.area.trim()], (h) => h.chicago_neighborhood ?? h.city);
   if (c.kind && c.kind !== "any") add("kind", KINDS[c.kind][0], KINDS[c.kind][1], [], (h) => h.home_type);
+  // a two-flat with 6 bedrooms is two homes, so it is not an answer to "3+ bedrooms" unless the user asks for buildings
+  if (!c.kind && (c.min_bedrooms != null || c.max_bedrooms != null)) add("kind", "A single home, not a whole building", "coalesce(units, 2) = 1", [], (h) => h.home_type);
   if (c.min_bedrooms != null) add("min_bedrooms", `${c.min_bedrooms}+ bedrooms`, "bedrooms_total >= ?", [c.min_bedrooms], (h) => known(h.bedrooms_total, String));
   if (c.max_bedrooms != null) add("max_bedrooms", `${c.max_bedrooms} bedrooms or fewer`, "bedrooms_total <= ?", [c.max_bedrooms], (h) => known(h.bedrooms_total, String));
   if (c.min_full_baths != null) add("min_full_baths", `${c.min_full_baths}+ full baths`, "full_baths_total >= ?", [c.min_full_baths], (h) => known(h.full_baths_total, String));
@@ -161,6 +163,7 @@ export function whatIf(c: Criteria) {
   if (c.min_bedrooms != null && c.min_bedrooms > 1) loosen.push({ change: `Accept ${c.min_bedrooms - 1} bedrooms`, criteria: { ...c, min_bedrooms: c.min_bedrooms - 1 } });
   if (c.min_full_baths != null && c.min_full_baths > 1) loosen.push({ change: `Accept ${c.min_full_baths - 1} full bath${c.min_full_baths === 2 ? "" : "s"}`, criteria: { ...c, min_full_baths: c.min_full_baths - 1 } });
   for (const k of ["min_lot_sqft", "min_living_sqft"] as const) if (c[k]) { const v = Math.round((c[k]! * 0.8) / 50) * 50; loosen.push({ change: `Accept ${k === "min_lot_sqft" ? "lots" : "homes"} from ${num(v)} sq ft`, criteria: { ...c, [k]: v } }); }
+  if (!c.kind && c.min_bedrooms != null) loosen.push({ change: "Include whole two-flats and small buildings", criteria: { ...c, kind: "any" } });
   if (c.basement === "unfinished") loosen.push({ change: "Accept a finished basement too", criteria: { ...c, basement: "any" } });
   for (const [k, text] of [["basement", "Drop the basement"], ["garage", "Drop the garage"], ["kind", "Include every type of home"], ["central_air", "Drop central air"], ["fireplace", "Drop the fireplace"], ["second_building", "Drop the second building"],
     ["school", "Drop the school"], ["min_year_built", "Drop the earliest year built"], ["max_year_built", "Drop the latest year built"], ["max_airport_noise_db", "Drop the airport noise limit"], ["outside_flood_zone", "Drop the flood zone rule"], ["lowest_value_on_block", "Drop lowest value on the block"]] as const)

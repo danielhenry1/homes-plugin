@@ -11,8 +11,9 @@ createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://x"), stage = url.searchParams.get("stage") ?? "sample", theme = url.searchParams.get("theme") ?? "light";
   const client = new Client({ name: "preview", version: "1.0.0" });
   await client.connect(new StreamableHTTPClientTransport(new URL(api)));
-  const html = ((await client.readResource({ uri: "ui://nespresso/homes-v3.html" })).contents[0] as any).text;
-  if (url.pathname === "/card") { res.writeHead(200, { "content-type": "text/html" }).end(html); return client.close(); }
+  const html = ((await client.readResource({ uri: "ui://nespresso/homes.html" })).contents[0] as any).text;
+  if (url.pathname === "/card") { // as strict as the frame ChatGPT uses: no network except images from our server
+    res.writeHead(200, { "content-type": "text/html", "content-security-policy": `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src ${new URL(api).origin} https://basemap.nationalmap.gov data:` }).end(html); return client.close(); }
   const found = (await client.callTool({ name: "search_homes", arguments: { criteria, purpose: stage === "sample" ? "sample" : "list" } })) as any;
   const ids = found.structuredContent.homes.map((h: any) => h.id);
   const result = await client.callTool({ name: "show_homes", arguments: {
@@ -24,7 +25,7 @@ createServer(async (req, res) => {
   await client.close();
   res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><meta name="viewport" content="width=device-width"><title>Card preview</title>
 <style>:root{color-scheme:${theme === "dark" ? "dark" : "light"}}body{margin:0;padding:16px;font:14px system-ui;background:${theme === "dark" ? "#212121;color:#eee" : "#fff"}}iframe{display:block;width:100%;max-width:720px;margin:0 auto;border:0;height:300px}pre{max-width:720px;margin:12px auto;white-space:pre-wrap}</style>
-<iframe id="f" src="/card"></iframe><pre id="log"></pre>
+<iframe id="f" sandbox="allow-scripts" src="/card"></iframe><pre id="log"></pre>
 <script>const result=${JSON.stringify(result).replace(/</g, "\\u003c")};
 addEventListener("message",(e)=>{const m=e.data,f=document.getElementById("f"),send=(x)=>f.contentWindow.postMessage({jsonrpc:"2.0",...x},"*");
 if(m.method==="ui/initialize")send({id:m.id,result:{protocolVersion:m.params.protocolVersion,hostInfo:{name:"preview",version:"1"},hostCapabilities:{},hostContext:{theme:"${theme === "dark" ? "dark" : "light"}"}}});

@@ -56,7 +56,7 @@ This walks the journey against a real server. To see the cards without ChatGPT, 
 
 `logs/nespresso.log` lists every request, how long it took and what failed. Watch it live with `tail -f logs/nespresso.log`.
 
-When the cards change, give `WIDGET` in `server.ts` a new number and add the old address to `OLD_WIDGETS`. ChatGPT keeps using the old one until the plugin is refreshed.
+**"Couldn't open Show homes" in ChatGPT.** ChatGPT opens its own stored copy of the card, so this can happen with nothing wrong in the log. Remove the plugin in ChatGPT and add it again with a new ending on the address, such as `/mcp/2`. Don't change the card's address (`WIDGET` in `server.ts`).
 
 ## Limits
 

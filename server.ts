@@ -9,8 +9,9 @@ import { googleOn, map as googleMap, street } from "./src/google.ts";
 import { react, recall, type Memory } from "./src/memory.ts";
 import { checks, count, findPlace, getHomes, HOMES_TOTAL, DEFAULT_MILES, milesBetween, pattern, search, whatIf, type Criteria, type Home } from "./src/homes.ts";
 
-const WIDGET = "ui://nespresso/homes-v3.html";
-const OLD_WIDGETS = ["ui://nespresso/homes-v1.html", "ui://nespresso/homes-v2.html"];
+// Keep this address fixed. ChatGPT opens its own stored copy of the card, and pointing it at a new address can leave it with none.
+const WIDGET = "ui://nespresso/homes.html";
+const OLD_WIDGETS = [1, 2, 3].map((v) => `ui://nespresso/homes-v${v}.html`);
 const widgetHtml = readFileSync(new URL("./public/homes-widget.html", import.meta.url), "utf8");
 
 // logs/nespresso.log: what was asked for, how long it took and what failed. No search details, so nothing personal ends up here.
@@ -35,7 +36,7 @@ const Criteria = z.object({
   near: z.object({ label: z.string().describe("Short name, e.g. Logan Square"), latitude: z.number().min(41).max(43), longitude: z.number().min(-89).max(-87) }).optional().describe("Point to search around. Use find_place for an address, neighborhood or suburb."),
   radius_miles: z.number().min(0.1).max(40).optional().describe("Straight-line miles from near. Default 2."),
   area: z.string().optional().describe("Only homes inside this Chicago neighborhood, suburb or ZIP code, by exact name. Use near instead for 'close to'."),
-  kind: z.enum(["house", "detached_house", "condo", "multi_unit", "any"]).optional().describe("house includes townhouses. multi_unit is two-flats up to six units; its bedroom counts cover the whole building."),
+  kind: z.enum(["house", "detached_house", "condo", "multi_unit", "any"]).optional().describe("house includes townhouses. multi_unit is two-flats up to six units; its bedroom counts cover the whole building. If left out of a search with bedrooms, whole buildings are skipped; use any to include them."),
   min_bedrooms: z.number().int().min(0).optional(),
   max_bedrooms: z.number().int().min(0).optional(),
   min_full_baths: z.number().int().min(1).optional(),
@@ -86,7 +87,7 @@ function createNespresso(origin: string) {
   const server = new McpServer({ name: "nespresso", title: "Nespresso", version: "1.0.0" }, { instructions: INSTRUCTIONS });
 
   // ChatGPT keeps using the card address it saw when the plugin was last refreshed, so older addresses must keep working
-  for (const uri of [WIDGET, ...OLD_WIDGETS]) registerAppResource(server, uri === WIDGET ? "homes" : uri.match(/homes-v\d+/)![0], uri, {}, async () => ({
+  for (const uri of [WIDGET, ...OLD_WIDGETS]) registerAppResource(server, uri === WIDGET ? "homes" : `homes-v${uri.match(/\d+/)![0]}`, uri, {}, async () => ({
     contents: [{
       uri,
       mimeType: RESOURCE_MIME_TYPE,
@@ -232,7 +233,7 @@ function createNespresso(origin: string) {
     return reply(
       { stage, reading, matches, funnel, center: criteria.near ?? null, liked_so_far: memory.liked.size, homes: cards },
       stage === "sample"
-        ? "The user can like or pass on each card. Also list the homes in your reply as a short numbered list (address, one telling fact), in case the cards don't load, and ask which feel right. Then stop and wait. Their answer goes to learn_from_reactions, unless they ask for the list."
+        ? "The user can like or pass on each card. The cards may not have opened, so don\'t mention cards being above. List the homes in your reply as a short numbered list (address, one telling fact) and ask which they like, by tapping or by number. Then stop and wait. Their answer goes to learn_from_reactions, unless they ask for the list."
         : "Summarize in two or three sentences: the strongest home and why, and what stayed unknown. Say anything marked no. Offer to research more homes on this list, or to find more with search_homes purpose list and more true.",
     );
   });
@@ -286,7 +287,8 @@ createServer(async (req, res) => {
     return void (got ? res.writeHead(200, { "content-type": got.type, "cache-control": "no-store" }).end(got.image) : res.writeHead(404).end());
   }
 
-  if (path === "/mcp" && ["POST", "GET", "DELETE"].includes(req.method ?? "")) {
+  // the optional ending lets the same server be added to ChatGPT again as a new connection, e.g. /mcp/2
+  if (/^\/mcp(\/[\w-]{1,20})?$/.test(path) && ["POST", "GET", "DELETE"].includes(req.method ?? "")) {
     const server = createNespresso(origin);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on("close", () => { transport.close(); server.close(); });

@@ -34,7 +34,9 @@ test("every tool is read-only, so ChatGPT need not ask before each step", async 
 });
 
 test("card addresses from earlier versions still open", async () => {
-  for (const v of [1, 2, 3]) assert.match(((await client.readResource({ uri: `ui://nespresso/homes-v${v}.html` })).contents[0] as any).text, /<!doctype html>/i);
+  const show = (await client.listTools()).tools.find((t) => t.name === "show_homes")!;
+  assert.equal((show._meta as any).ui.resourceUri, "ui://nespresso/homes.html", "this address must not change");
+  for (const v of ["", "-v1", "-v2", "-v3"]) assert.match(((await client.readResource({ uri: `ui://nespresso/homes${v}.html` })).contents[0] as any).text, /<!doctype html>/i);
 });
 
 test("ask, sample, react, refine, results", async () => {
@@ -120,6 +122,15 @@ test("lowest value on the block really is the lowest", async () => {
 test("blank records are set aside as unknown, not dropped silently", async () => {
   const s = await call("search_homes", { criteria: { area: "Loop", kind: "condo", min_bedrooms: 2 }, purpose: "sample" });
   assert.ok(s.data.set_aside_as_unknown > s.data.matches);
+});
+
+test("a bedroom search means single homes unless the user asks for buildings", async () => {
+  const c = { area: "Greater Grand Crossing", min_bedrooms: 3 };
+  const s = await call("search_homes", { criteria: c, purpose: "sample" });
+  assert.ok(s.data.homes.length === 4 && s.data.homes.every((h: any) => !h.whole_building_counts));
+  const any = await call("search_homes", { criteria: { ...c, kind: "any" }, purpose: "sample" });
+  assert.ok(any.data.matches > s.data.matches);
+  console.log(`  Greater Grand Crossing, 3+ bedrooms: ${s.data.matches} single homes, ${any.data.matches} with buildings`);
 });
 
 test("explain_limits counts what a change would open up", async () => {
