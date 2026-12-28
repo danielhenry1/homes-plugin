@@ -9,7 +9,7 @@ import { googleOn, map as googleMap, street } from "./src/google.ts";
 import { react, recall, type Memory } from "./src/memory.ts";
 import { checks, count, findPlace, getHomes, HOMES_TOTAL, DEFAULT_MILES, milesBetween, pattern, search, whatIf, type Criteria, type Home } from "./src/homes.ts";
 
-const WIDGET = "ui://nespresso/homes-v2.html";
+const WIDGET = "ui://nespresso/homes-v3.html";
 const widgetHtml = readFileSync(new URL("./public/homes-widget.html", import.meta.url), "utf8");
 const COUNTY = "Cook County, Illinois (Chicago and its suburbs)";
 

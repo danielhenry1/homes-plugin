@@ -23,7 +23,7 @@ async function get(path: string, params: Record<string, string>): Promise<{ type
 }
 
 export const street = (h: Home) => get("streetview", {
-  size: "640x400", fov: "80", pitch: "5", source: "outdoor", return_error_code: "true",
+  size: "640x360", fov: "80", pitch: "5", source: "outdoor", return_error_code: "true",
   location: `${h.address}, ${h.city ?? "Cook County"}, IL ${h.zip ?? ""}`.trim(),
 });
 

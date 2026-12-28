@@ -30,6 +30,8 @@
   .deck .card.drag { transition:none; cursor:grabbing; user-select:none; }
   .photo { position:relative; aspect-ratio:16/10; background:var(--tint); overflow:hidden; }
   .deck .photo { aspect-ratio:21/10; }
+  /* Google photos show whole: the credit in their corners must stay visible */
+  .photo.street, .deck .photo.street { aspect-ratio:16/9; }
   .photo img { width:100%; height:100%; object-fit:cover; display:block; opacity:0; transition:opacity .4s; -webkit-user-drag:none; }
   .photo img.on { opacity:1; }
   .photo .wait { position:absolute; inset:0; display:grid; place-items:center; color:var(--soft); font-size:13px; text-align:center; padding:12px; }
@@ -145,7 +147,7 @@ const photo = (h) => {
   img.onerror = () => { wait.textContent = STREET ? "No street photo for this home" : "No aerial photo for this home"; img.remove(); };
   img.src = `${ORIGIN}/${STREET ? "street" : "aerial"}/${h.id}.jpg`;
   const pin = el("i", { class: "pin" });
-  return el("div", { class: "photo" }, img, wait, !STREET && el("span", { class: "credit" }, "Photo: USGS"));
+  return el("div", { class: STREET ? "photo street" : "photo" }, img, wait, !STREET && el("span", { class: "credit" }, "Photo: USGS"));
 };
 
 // ---- like / pass deck ----
