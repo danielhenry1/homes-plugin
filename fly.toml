@@ -1,6 +1,6 @@
 # Fly.io settings. Deploy with: fly deploy --ha=false   (one copy only: likes and passes live in memory)
 app = "cook-county-homes"
-primary_region = "ord"
+primary_region = "iad"
 
 [env]
   PUBLIC_URL = "https://cook-county-homes.fly.dev"
