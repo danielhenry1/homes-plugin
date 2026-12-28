@@ -52,6 +52,12 @@ npm test
 
 This walks the journey against a real server. To see the cards without ChatGPT, run `npm start` and `npm run preview`, then open http://localhost:8791/?stage=sample or `?stage=results`.
 
+## Troubleshoot
+
+`logs/nespresso.log` lists every request, how long it took and what failed. Watch it live with `tail -f logs/nespresso.log`.
+
+When the cards change, give `WIDGET` in `server.ts` a new number and add the old address to `OLD_WIDGETS`. ChatGPT keeps using the old one until the plugin is refreshed.
+
 ## Limits
 
 - Cook County only.

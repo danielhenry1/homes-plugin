@@ -33,6 +33,10 @@ test("every tool is read-only, so ChatGPT need not ask before each step", async 
   for (const t of tools) assert.equal(t.annotations?.readOnlyHint, true, t.name);
 });
 
+test("card addresses from earlier versions still open", async () => {
+  for (const v of [1, 2, 3]) assert.match(((await client.readResource({ uri: `ui://nespresso/homes-v${v}.html` })).contents[0] as any).text, /<!doctype html>/i);
+});
+
 test("ask, sample, react, refine, results", async () => {
   const s = await call("search_homes", { criteria: kiln, purpose: "sample" });
   const counts = s.data.homes_left_after_each_step.map((x: any) => x.homes);

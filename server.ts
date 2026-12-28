@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -10,7 +10,14 @@ import { react, recall, type Memory } from "./src/memory.ts";
 import { checks, count, findPlace, getHomes, HOMES_TOTAL, DEFAULT_MILES, milesBetween, pattern, search, whatIf, type Criteria, type Home } from "./src/homes.ts";
 
 const WIDGET = "ui://nespresso/homes-v3.html";
+const OLD_WIDGETS = ["ui://nespresso/homes-v1.html", "ui://nespresso/homes-v2.html"];
 const widgetHtml = readFileSync(new URL("./public/homes-widget.html", import.meta.url), "utf8");
+
+// logs/nespresso.log: what was asked for, how long it took and what failed. No search details, so nothing personal ends up here.
+const logDir = new URL("./logs/", import.meta.url);
+mkdirSync(logDir, { recursive: true });
+const log = (text: string) => { const line = `${new Date().toISOString()} ${text}`; console.log(line); try { appendFileSync(new URL("nespresso.log", logDir), line + "\n"); } catch {} };
+
 const COUNTY = "Cook County, Illinois (Chicago and its suburbs)";
 
 // ChatGPT reads this alongside the tool descriptions. The first 512 characters matter most, so the order of steps comes first.
@@ -78,9 +85,10 @@ const httpUrl = (u?: string) => (u && /^https?:\/\/[^\s"'<>]+\.[^\s"'<>]+$/i.tes
 function createNespresso(origin: string) {
   const server = new McpServer({ name: "nespresso", title: "Nespresso", version: "1.0.0" }, { instructions: INSTRUCTIONS });
 
-  registerAppResource(server, "homes", WIDGET, {}, async () => ({
+  // ChatGPT keeps using the card address it saw when the plugin was last refreshed, so older addresses must keep working
+  for (const uri of [WIDGET, ...OLD_WIDGETS]) registerAppResource(server, uri === WIDGET ? "homes" : uri.match(/homes-v\d+/)![0], uri, {}, async () => ({
     contents: [{
-      uri: WIDGET,
+      uri,
       mimeType: RESOURCE_MIME_TYPE,
       text: widgetHtml.replace("__ORIGIN__", origin).replace("__PHOTOS__", googleOn ? "street" : "aerial"),
       _meta: { ui: { prefersBorder: false, csp: { connectDomains: [], resourceDomains: googleOn ? [origin] : [origin, "https://basemap.nationalmap.gov"] } } },
@@ -92,10 +100,10 @@ function createNespresso(origin: string) {
       const started = performance.now();
       try {
         const out = await run(args, recall(extra?._meta?.["openai/session"]));
-        console.log(`${new Date().toISOString()} ${name} ${Math.round(performance.now() - started)}ms${out.isError ? " refused" : ""}`);
+        log(`tool ${name} ${Math.round(performance.now() - started)}ms${out.isError ? ` refused: ${out.content[0].text}` : ""}`);
         return out;
       } catch (error) {
-        console.error(`${name} failed:`, error);
+        log(`tool ${name} FAILED ${(error as Error)?.stack ?? error}`);
         return problem("Something went wrong on the Nespresso server. Tell the user, and try once more with simpler criteria.");
       }
     });
@@ -274,6 +282,7 @@ createServer(async (req, res) => {
   if (req.method === "GET" && (view || path === "/map.png")) {
     const [home] = view ? getHomes([view[1]]) : [];
     const got = view ? home && (await street(home)) : await googleMap(new URL(req.url!, "http://x").searchParams);
+    if (!got) log(`no Google ${view ? "photo" : "map"} for ${view?.[1] ?? "the results"}`);
     return void (got ? res.writeHead(200, { "content-type": got.type, "cache-control": "no-store" }).end(got.image) : res.writeHead(404).end());
   }
 
@@ -282,10 +291,30 @@ createServer(async (req, res) => {
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on("close", () => { transport.close(); server.close(); });
     try {
+      let body: any;
+      if (req.method === "POST") {
+        const parts: Buffer[] = [];
+        let size = 0;
+        for await (const part of req) { if ((size += part.length) > 1_000_000) return void res.writeHead(413).end("Too large"); parts.push(part); }
+        try { body = JSON.parse(Buffer.concat(parts).toString("utf8")); } catch { return void res.writeHead(400).end("Not JSON"); }
+        for (const m of [body].flat()) if (m?.method && m.method !== "tools/call") log(`${m.method}${m.params?.uri ? ` ${String(m.params.uri).slice(0, 80)}` : ""}${m.params?.clientInfo ? ` from ${String(m.params.clientInfo.name).slice(0, 40)}` : ""}`);
+        let checked = false;
+        for (const way of ["write", "end"] as const) {
+          const send = (res[way] as any).bind(res);
+          (res as any)[way] = (chunk: any, ...rest: any[]) => {
+            if (chunk && typeof chunk !== "function" && !checked) {
+              checked = true;
+              const text = (typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")).slice(0, 400);
+              if (res.statusCode >= 400 || /"error":\{"code"/.test(text)) log(`ANSWERED WITH ERROR ${res.statusCode} ${text}`);
+            }
+            return send(chunk, ...rest);
+          };
+        }
+      }
       await server.connect(transport);
-      await transport.handleRequest(req, res);
+      await transport.handleRequest(req, res, body);
     } catch (error) {
-      console.error("MCP request failed:", error);
+      log(`request FAILED ${(error as Error)?.stack ?? error}`);
       if (!res.headersSent) res.writeHead(500).end("Internal server error");
     }
     return;
