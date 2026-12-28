@@ -2,7 +2,7 @@
 
 A ChatGPT plugin that finds any home in Cook County, Illinois, for any reason, whether or not it's for sale.
 
-Ask *"a 3-bedroom house near Logan Square with somewhere to put a kiln"*. ChatGPT works out what that means, the server checks all 1,438,630 homes, you swipe through a few, and ChatGPT researches the best matches.
+Ask *"a 3-bedroom house near Logan Square with somewhere to put a kiln"*. The server checks all 1,438,630 homes against the records, ChatGPT researches what records can't answer, you swipe through a few that pass both, and then you get 20 likely matches.
 
 ## Run it
 
@@ -45,6 +45,7 @@ Without a key, cards show blurry aerial photos. For street photos, create a Goog
 - **No skill needed.** The order of steps lives in the server's instructions and in each tool's result, so it works on accounts without skills.
 - **It remembers the conversation, not the person.** The server keeps the homes seen, liked and passed on under ChatGPT's anonymous conversation id, in memory only, so homes don't repeat and likes reach the list. A restart clears it.
 - **ChatGPT finds the places, the server measures.** For "near a McDonald's" or a neighborhood the records don't name, ChatGPT looks up addresses or boundary streets and sends them in one search. Results say how many places were checked. Addresses that aren't homes on file are looked up with the US Census Bureau's free service; only the address is sent.
+- **Every card meets every criterion.** Wishes the records can't check, such as a pool or being for sale, are researched before any card is shown. The server leaves out homes without a confirmed, linked finding for each one, unless the user asks to see them anyway.
 - **Claims need a source.** A web finding or for-sale label without a link is shown as unknown.
 
 ## Test it

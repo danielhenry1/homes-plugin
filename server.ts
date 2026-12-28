@@ -7,7 +7,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { z } from "zod";
 import { aerial } from "./src/aerial.ts";
 import { googleOn, map as googleMap, street } from "./src/google.ts";
-import { getExport, react, recall, saveExport, type Listing, type Memory } from "./src/memory.ts";
+import { confirmed, getExport, note, standing, react, recall, saveExport, type Listing, type Memory } from "./src/memory.ts";
 import { checks, count, everyMatch, findAddress, findPlace, getHomes, HOMES_TOTAL, DEFAULT_MILES, inArea, milesBetween, pattern, search, settle, whatIf, type Criteria, type Home } from "./src/homes.ts";
 
 // Keep this address fixed. ChatGPT opens its own stored copy of the card, and pointing it at a new address can leave it with none.
@@ -23,13 +23,15 @@ const log = (text: string) => { const line = `${new Date().toISOString()} ${text
 const COUNTY = "Cook County, Illinois (Chicago and its suburbs)";
 
 // ChatGPT reads this alongside the tool descriptions. The first 512 characters matter most, so the order of steps comes first.
-const INSTRUCTIONS = `Nespresso finds homes in ${COUNTY}, for sale or not. Steps: 1) ALWAYS start with search_homes purpose "sample", even if the request is precise or you did research first. 2) Same turn: show_homes stage "sample", then STOP for likes and passes. 3) learn_from_reactions; offer another round or "20 likely matches", then wait. 4) When the user asks for the matches: search_homes purpose "list", web-search listings, show_homes stage "results". Likely matches are the goal.
+const INSTRUCTIONS = `Nespresso finds homes in ${COUNTY}, for sale or not. Steps, in order: 1) search_homes purpose "sample": the records narrow the homes. 2) Web-research the candidates for every wish records can't check. 3) show_homes stage "sample" with only homes confirmed on ALL wishes, then STOP for likes and passes. 4) learn_from_reactions; offer another round or "20 likely matches". 5) If asked: search_homes purpose "list", show_homes stage "results".
 
-Turning wishes into criteria: say in one line how you read a vague wish, e.g. "room for a kiln" = garage and unfinished basement. Keep what records can't answer (light, charm, layout) for step 4. Pass the full criteria every time, and every like and pass so far.
+Splitting a request: criteria is what the records can check. wishes is everything else the user asked for: a pool, being for sale, good light, a renovated kitchen. List every one, in a few words each. If criteria stand in for a vague wish, say so in one line ("room for a kiln" = garage and unfinished basement) and leave it out of wishes. Pass the full criteria and wishes every time, and every like and pass so far.
+
+Research (step 2): do it in the same turn, before any card. Look for homes that have the wish as well as checking the candidates: search for listings, past listings and permits that mention it in that area, match the addresses with find_place (addresses plus criteria shows which fit the records), then check the candidates. Aim for 4 confirmed homes and stop after about 5 web searches. Only report what a page says about that home, with its link. Never guess, and never count "probably". If nothing can be confirmed, say so and ask the user what to do. With no wishes, skip research and go straight to the cards.
 
 Places: be exact. A neighborhood, suburb or ZIP code on file goes in area. For one not on file, such as South Englewood, never use a bigger or similarly named area: look up its boundary streets and pass outline. "Near a McDonald's" or any other kind of place: look up as many street addresses in the search area as you can, up to 150, and pass them all in close_to in one search, not one search each. Say how many you checked and that there may be others.
 
-For sale: the records don't say what is for sale. In step 4, search the web for current listings that fit, match their addresses with find_place addresses (many at once), and include those homes in show_homes. Then check the top 6 matches for listing status and past listings, which often describe the inside. If the user only wants homes for sale, spend the effort on finding listings and show those with only_these. Only report what a page says, with its link. Finding nothing is normal for a home that isn't for sale: report "unclear", never guess.
+For sale: the records don't say what is for sale, so "for sale" is a wish and needs a current listing page. Even when it isn't a wish, report any listing you come across. In step 5, also check the top 6 matches for listing status and past listings, which often describe the inside.
 
 All maybes: export_maybes gives a spreadsheet of every home that still fits, minus passes.
 
@@ -75,6 +77,14 @@ const Criteria = z.object({
   lowest_value_on_block: z.boolean().optional().describe("true = the lowest estimated value among 5+ houses on its block"),
 });
 const HomeId = z.string().regex(/^\d{14}$/).describe("14-digit id from an earlier result");
+const Wishes = z.array(z.string().min(2).max(80)).max(8).describe('Everything the user asked for that criteria cannot express, a few words each, e.g. ["Swimming pool", "For sale now"]. Empty only if the records cover the whole request.');
+const Findings = z.array(z.object({
+  home_id: HomeId,
+  wish: z.string().max(80).describe("The wish this is about, worded exactly as in wishes"),
+  verdict: z.enum(["yes", "no", "unclear"]),
+  note: z.string().max(240).describe("What the source says about this home, in your own words"),
+  source_url: z.string().optional().describe("Page this came from. Without one it counts as unclear."),
+})).max(100);
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
 const brief = (h: Home, near?: Criteria["near"]) => ({
@@ -142,12 +152,17 @@ function createNespresso(origin: string) {
     inputSchema: {
       query: z.string().min(2).max(120).optional().describe("One address, street corner, neighborhood, suburb or ZIP code"),
       addresses: z.array(z.string().max(160)).max(40).optional().describe("Many street addresses at once, such as listings you found, to match to home ids. Include unit numbers."),
+      criteria: Criteria.optional().describe("With addresses: also says which of these homes fit the records' side of the request"),
     },
-  }, async ({ query, addresses }) => {
+  }, async ({ query, addresses, criteria }) => {
     if (addresses?.length) {
-      const matched = addresses.map((a: string) => ({ asked: a, homes: findAddress(a).map((h) => brief(h)) }));
+      const matched = addresses.map((a: string) => ({ asked: a, homes: findAddress(a).map((h) => {
+        if (!criteria) return brief(h);
+        const off = checks(criteria, h).filter((c) => c.meets !== "yes");
+        return { ...brief(h, criteria.near), fits_criteria: !off.length, ...(off.length ? { misses: off.map((c) => `${c.criterion}: ${c.meets === "unknown" ? "not in the records" : c.detail || "no"}`) } : {}) };
+      }) }));
       return reply({ found: matched.filter((m: any) => m.homes.length === 1).map((m: any) => ({ asked: m.asked, ...m.homes[0] })), several: matched.filter((m: any) => m.homes.length > 1), not_on_file: matched.filter((m: any) => !m.homes.length).map((m: any) => m.asked) },
-        "Use these ids in show_homes, with a listing entry for each one that is for sale. For several, pick by unit or town. Not on file usually means a new building or a different spelling: mention those by address only.");
+        "Use these ids in show_homes, with a listing entry for each one that is for sale and a finding for each wish the page confirms. For the sample cards, use only homes that fit the criteria. For several, pick by unit or town. Not on file usually means a new building or a different spelling: mention those by address only.");
     }
     if (!query) return problem("Pass query for one place, or addresses for several.");
     const found = await findPlace(query);
@@ -161,10 +176,11 @@ function createNespresso(origin: string) {
 
   tool("search_homes", {
     title: "Search every home",
-    description: `Use this when the user wants to find homes in ${COUNTY} by any mix of place, size, value, age or features. Checks all ${HOMES_TOTAL.toLocaleString("en-US")} homes, for sale or not, and returns how many are left after each criterion plus a few to show. Always call show_homes afterwards.`,
+    description: `Use this when the user wants to find homes in ${COUNTY} by any mix of place, size, value, age or features. Checks all ${HOMES_TOTAL.toLocaleString("en-US")} homes, for sale or not, and returns how many are left after each criterion plus a few to show. With no wishes, call show_homes next. With wishes, research first.`,
     inputSchema: {
       criteria: Criteria,
-      purpose: z.enum(["sample", "list"]).describe("sample: 4 homes that differ, never ones already seen, to learn the user's taste. list: the likely matches, liked homes first, then the closest to them. Only after the user has reacted to sample cards or asked for the matches."),
+      wishes: Wishes,
+      purpose: z.enum(["sample", "list"]).describe("sample: homes that differ, never ones already seen, to learn the user's taste: 4 for the cards, or 12 to research first if there are wishes. list: the likely matches, liked homes first, then the closest to them. Only after the user has reacted to sample cards or asked for the matches."),
       size: z.number().int().min(5).max(25).optional().describe("list only: how many homes. Default 20."),
       user_asked_for_matches: z.boolean().optional().describe("list only: true if the user has asked to see the matches or to skip the sample cards"),
       more: z.boolean().optional().describe("list only: true = the next homes after a list already shown"),
@@ -172,19 +188,28 @@ function createNespresso(origin: string) {
       passed_ids: z.array(HomeId).max(100).optional().describe("Every home the user has passed on so far"),
       exclude_ids: z.array(HomeId).max(200).optional().describe("Any other homes already shown"),
     },
-  }, ({ criteria, purpose, size = 20, more, user_asked_for_matches, liked_ids, passed_ids, exclude_ids = [] }, memory, remembers) => {
+  }, ({ criteria, wishes, purpose, size = 20, more, user_asked_for_matches, liked_ids, passed_ids, exclude_ids = [] }, memory, remembers) => {
     react(memory, liked_ids, passed_ids);
+    memory.wishes = wishes;
     // ChatGPT sometimes jumps to the list, so deal sample cards first unless the user has seen some or asked to skip them
     const early = purpose === "list" && remembers && !user_asked_for_matches && !memory.shown.size && !memory.liked.size && !memory.passed.size;
     if (early) purpose = "sample";
     const liked = getHomes([...memory.liked]);
     let found, homes: Home[], next: string;
     if (purpose === "sample") {
-      found = search(criteria, 4, { exclude: [...new Set([...memory.shown, ...exclude_ids])] });
-      homes = found.homes;
+      const seen = new Set([...memory.shown, ...exclude_ids]);
+      // homes already researched: the confirmed ones are ready for cards, the others aren't worth checking twice
+      const looked = [...new Set([...memory.findings.keys(), ...memory.listings.keys()])].filter((id) => !seen.has(id));
+      const ready = wishes.length ? getHomes(looked.filter((id) => confirmed(memory, id))).filter((h) => checks(criteria, h).every((c) => c.meets === "yes")).slice(0, 4) : [];
+      const settledNo = wishes.length ? looked.filter((id) => wishes.every((w: string) => standing(memory, id, w).note !== "Not checked yet") || wishes.some((w: string) => standing(memory, id, w).verdict === "no")) : [];
+      found = search(criteria, wishes.length ? 12 : 4, { exclude: [...new Set([...seen, ...settledNo, ...ready.map((h) => h.id)])] });
+      homes = [...ready, ...found.homes];
       memory.list = [];
+      const opener = early ? "The user hasn't seen any cards yet, so these are for the sample cards, not the likely matches. " : "", many = found.matches.toLocaleString("en-US");
       next = homes.length
-        ? `${early ? "These are 4 sample homes, not the list, because the user hasn't seen any cards yet. " : ""}Now call show_homes with stage "sample", these ids and the same criteria. Tell the user how you read their wishes and that ${found.matches.toLocaleString("en-US")} homes fit.${found.matches > 5000 || found.matches < 15 ? " You may also call explain_limits to suggest a useful change." : ""}`
+        ? wishes.length
+          ? `${opener}Don't show cards yet. ${many} homes fit the records, which can't check: ${wishes.join("; ")}. ${ready.length ? `The first ${ready.length} here are already confirmed. ` : ""}Tell the user you are researching this, then do it now, in this turn: search the web for homes in this area that have it, match those addresses with find_place (addresses and criteria), and check these candidates too. Then call show_homes stage "sample" with only the homes confirmed on every wish, a finding with a link for each wish${wishes.some((w: string) => /sale|market|listed/i.test(w)) ? ", and a listing entry for each home for sale" : ""}. Homes that aren't confirmed are left out.`
+          : `${opener}Now call show_homes with stage "sample", these ids and the same criteria. Tell the user how you read their wishes and that ${many} homes fit.${found.matches > 5000 || found.matches < 15 ? " You may also call explain_limits to suggest a useful change." : ""}`
         : found.matches
           ? 'The user has seen every home that fits. Offer to make the likely matches from these with purpose "list", or call explain_limits to open the search up.'
           : "Nothing matches. Call explain_limits with the same criteria and offer the user the change that opens up the most homes.";
@@ -192,21 +217,23 @@ function createNespresso(origin: string) {
       // liked homes belong on the list even if a later rule would drop them, unless the search has moved somewhere else
       const near = criteria.near, reach = 2 * (criteria.radius_miles ?? DEFAULT_MILES);
       const same = (h: Home) => (!near || milesBetween(h, near) <= reach) && (!criteria.area || inArea(h, criteria.area)) && checks({ outline: criteria.outline, close_to: criteria.close_to }, h).every((x) => x.meets === "yes");
-      const keep = more ? [] : liked.filter(same).slice(0, size);
+      const proven = memory.wishes.length ? getHomes([...memory.findings.keys(), ...memory.listings.keys()]).filter((h) => !memory.liked.has(h.id) && !memory.passed.has(h.id) && confirmed(memory, h.id) && checks(criteria, h).every((c) => c.meets === "yes")) : [];
+      const keep = more ? [] : [...liked.filter(same), ...proven].slice(0, size);
       const exclude = new Set([...memory.passed, ...keep.map((h) => h.id), ...exclude_ids, ...(more ? [...memory.listed, ...memory.liked] : [])]);
       found = search(criteria, Math.max(1, size - keep.length), { exclude: [...exclude], liked, ranked: true });
       homes = [...keep, ...found.homes].slice(0, size);
       memory.list = homes.map((h) => h.id);
       memory.list.forEach((id) => memory.listed.add(id));
       next = homes.length
-        ? 'Now search the web: for current listings that fit (match their addresses with find_place addresses), then for up to 6 of these homes by address, starting from the top (for sale now? past listings? the wishes records can\'t answer?). Then call show_homes with stage "results". Tell the user you are doing this, since it takes a moment.'
+        ? 'Now search the web: for current listings that fit (match their addresses with find_place addresses), then for up to 6 of these homes by address, starting from the top (for sale now? past listings? each of the wishes?). Then call show_homes with stage "results". Tell the user you are doing this, since it takes a moment.'
         : "There are no more homes that fit. Call explain_limits and offer the change that opens up the most homes.";
     }
     if (!googleOn && purpose === "sample") homes.forEach((h) => void aerial(h));
     return reply({
       homes_left_after_each_step: found.funnel, matches: found.matches,
       set_aside_as_unknown: found.unknown, unknown_note: found.unknown ? "These homes might fit, but a record needed to tell is blank." : undefined,
-      homes: homes.map((h) => ({ ...brief(h, criteria.near), ...(memory.liked.has(h.id) ? { liked: true } : {}), ...(memory.listings.has(h.id) ? { listing: memory.listings.get(h.id) } : {}) })),
+      wishes_to_research: wishes,
+      homes: homes.map((h) => ({ ...brief(h, criteria.near), ...(wishes.length ? { confirmed: confirmed(memory, h.id) } : {}), ...(memory.liked.has(h.id) ? { liked: true } : {}), ...(memory.listings.has(h.id) ? { listing: memory.listings.get(h.id) } : {}) })),
     }, next);
   });
 
@@ -218,37 +245,43 @@ function createNespresso(origin: string) {
 
   tool("show_homes", {
     title: "Show homes",
-    description: 'Use this after search_homes to show homes to the user as cards. stage "sample" shows like / pass cards; stage "results" shows the likely matches on a map, homes for sale first and tagged. Don\'t call it twice in one turn.',
+    description: 'Use this after search_homes to show homes to the user as cards. stage "sample" shows like / pass cards, only for homes confirmed on every wish, so research first; stage "results" shows the likely matches on a map, homes for sale first and tagged. Don\'t call it twice in one turn.',
     inputSchema: {
       stage: z.enum(["sample", "results"]),
       home_ids: z.array(HomeId).min(1).max(25).describe("sample: the ids from search_homes. results: the homes you researched or found for sale, best first. The rest of the current list is added for you."),
+      wishes: Wishes.optional().describe("The same wishes used in search_homes"),
+      user_accepts_unconfirmed: z.boolean().optional().describe("sample only: true if the user was told a wish can't be confirmed and asked to see homes anyway. They are marked unknown."),
       only_these: z.boolean().optional().describe("results only: true = show just home_ids, not the rest of the list"),
       criteria: Criteria.describe("The same criteria used in search_homes, so each card can show how the home measures up"),
       reading: z.string().max(300).optional().describe("One short sentence on how you read the user's vague wishes"),
-      findings: z.array(z.object({
-        home_id: HomeId,
-        wish: z.string().max(80).describe("The user's wish this is about, e.g. Good light"),
-        verdict: z.enum(["yes", "no", "unclear"]),
-        note: z.string().max(240).describe("What the source says, in your own words"),
-        source_url: z.string().optional().describe("Page this came from. Without one the finding is shown as unknown."),
-      })).max(60).optional().describe("results only: what your web research found"),
+      findings: Findings.optional().describe("What your web research found, one entry per home and wish. Needed for sample cards whenever there are wishes."),
       listings: z.array(z.object({
         home_id: HomeId,
         status: z.enum(["for_sale", "pending", "recently_sold", "not_listed"]),
         price: z.number().optional(),
         source_url: z.string().optional().describe("The listing page. Required for for_sale and pending."),
-      })).max(25).optional().describe("results only: listing status you confirmed on the web"),
+      })).max(25).optional().describe("Listing status you confirmed on the web"),
     },
     _meta: { ui: { resourceUri: WIDGET }, "openai/outputTemplate": WIDGET, "openai/toolInvocation/invoking": "Laying out homes", "openai/toolInvocation/invoked": "Homes ready" },
-  }, ({ stage, home_ids, only_these, criteria, reading, findings = [], listings = [] }, memory) => {
+  }, ({ stage, home_ids, wishes, user_accepts_unconfirmed, only_these, criteria, reading, findings = [], listings = [] }, memory) => {
+    if (wishes) memory.wishes = wishes;
     const sample = stage === "sample";
+    let left_out = 0;
     // a claim that a home is on the market needs a page behind it; once given, it holds for the rest of the conversation
     for (const l of listings) { const link = httpUrl(l.source_url); if (link || l.status === "not_listed") memory.listings.set(l.home_id, { status: l.status, price: l.price, source_url: link }); }
+    for (const f of findings) note(memory, f.home_id, { wish: f.wish, verdict: f.verdict, note: f.note, source_url: httpUrl(f.source_url) });
     let homes = getHomes(sample || only_these ? home_ids : [...home_ids, ...memory.list]);
     if (!homes.length) return problem("None of those ids are in the records. Use ids from search_homes or find_place.");
     if (sample) {
       homes = homes.filter((h) => !memory.liked.has(h.id) && !memory.passed.has(h.id));
       if (!homes.length) return problem('The user has already reacted to all of these. Call search_homes again with purpose "sample" for new ones.');
+      // every card has to meet every criterion, on record and researched, unless the user agreed to see unconfirmed ones
+      const asked = homes.length;
+      if (!user_accepts_unconfirmed) {
+        homes = homes.filter((h) => confirmed(memory, h.id) && checks(criteria, h).every((c) => c.meets === "yes"));
+        if (!homes.length) return problem(`No cards were shown: none of these ${asked} homes is confirmed on everything the user asked for${memory.wishes.length ? ` (${memory.wishes.join("; ")})` : ""}. If you haven't researched them, do that now and send a finding with a link for each wish. If you have, search the web once more for homes that have it, or tell the user plainly what couldn't be confirmed and ask: change or drop that wish, or see homes that fit the records with it marked unknown (user_accepts_unconfirmed).`);
+      }
+      left_out = asked - homes.length;
       homes.forEach((h) => memory.shown.add(h.id));
       if (!googleOn) homes.forEach((h) => void aerial(h));
     }
@@ -261,9 +294,9 @@ function createNespresso(origin: string) {
         listing, liked: memory.liked.has(h.id),
         checks: [
           ...checks(criteria, h),
-          ...findings.filter((f: any) => f.home_id === h.id).map((f: any) => {
-            const url = httpUrl(f.source_url), sure = f.verdict !== "unclear" && url;
-            return { criterion: f.wish, meets: sure ? f.verdict : "unknown", detail: sure || f.verdict === "unclear" ? f.note : "No source to back this up", source: sure ? "Our read" : "Unknown", source_url: url };
+          ...[...memory.wishes, ...(memory.findings.get(h.id) ?? []).map((f) => f.wish).filter((w) => !memory.wishes.some((x) => x.toLowerCase() === w.toLowerCase()))].map((wish) => {
+            const f = standing(memory, h.id, wish), sure = f.verdict !== "unclear";
+            return { criterion: wish, meets: sure ? f.verdict : "unknown", detail: f.note, source: sure ? "Researched" : "Unknown", source_url: f.source_url };
           }),
         ],
       };
@@ -271,9 +304,9 @@ function createNespresso(origin: string) {
     if (stage === "results") cards.sort((a, b) => (rank[a.listing?.status ?? ""] ?? 2) - (rank[b.listing?.status ?? ""] ?? 2));
     const { funnel, matches } = count(criteria);
     return reply(
-      { stage, reading, matches, funnel, center: criteria.near ?? null, liked_so_far: memory.liked.size, homes: cards, export_url: exportUrl(criteria, memory) },
+      { stage, reading, wishes: memory.wishes, matches, funnel, center: criteria.near ?? null, liked_so_far: memory.liked.size, homes: cards, left_out, export_url: exportUrl(criteria, memory) },
       stage === "sample"
-        ? "The user can like or pass on each card. The cards may not have opened, so don\'t mention cards being above. List the homes in your reply as a short numbered list (address, one telling fact) and ask which they like, by tapping or by number. Then stop and wait. Their answer goes to learn_from_reactions, unless they ask for the matches."
+        ? `${left_out ? `${left_out} of the homes you sent weren't confirmed on everything, so they were left out. ` : ""}${memory.wishes.length && !user_accepts_unconfirmed ? `Say these ${cards.length} are confirmed on every wish and how you know. ${cards.length < 4 ? "Say plainly that these were all you could confirm. " : ""}` : ""}${user_accepts_unconfirmed ? "Say which wishes are unconfirmed for these homes. " : ""}` + "The user can like or pass on each card. The cards may not have opened, so don\'t mention cards being above. List the homes in your reply as a short numbered list (address, one telling fact) and ask which they like, by tapping or by number. Then stop and wait. Their answer goes to learn_from_reactions, unless they ask for the matches."
         : "Summarize in two or three sentences: the strongest home and why, which are for sale, and what stayed unknown. Say anything marked no. Offer to research more of these, to find more with search_homes purpose list and more true, or to export all maybes.",
     );
   });
@@ -302,7 +335,7 @@ function createNespresso(origin: string) {
     const liked = getHomes([...memory.liked]), passed = getHomes([...memory.passed]);
     const suggestion = pattern(criteria, liked, passed);
     const facts = { liked: liked.map((h) => brief(h, criteria.near)), passed: passed.map((h) => brief(h, criteria.near)), reasons, suggestion };
-    if (!liked.length) return reply(facts, "Nothing has been liked yet. Ask one question about what felt off, then search again with changed criteria and purpose sample.");
+    if (!liked.length) return reply(facts, "Nothing has been liked yet. Ask one question about what felt off, then search again with changed criteria or wishes and purpose sample.");
     const size = Math.min(20, suggestion?.homes_left ?? count(criteria).matches);
     const offer = `"If you feel calibrated, I can show you ${size} likely matches."`;
     const ready = liked.length >= 2 || memory.rounds >= 2;
@@ -319,10 +352,10 @@ const EXPORT_ROWS = 50_000;
 const cell = (v: unknown) => { const t = v == null ? "" : String(v), s = typeof v === "string" && /^[=+\-@\t\r]/.test(t) ? `'${t}` : t; return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s; };
 function* exportRows(criteria: Criteria, memory: Memory): Generator<string> {
   const LABEL = { for_sale: "For sale", pending: "Sale pending", recently_sold: "Recently sold", not_listed: "No listing found" };
-  yield "Your pick,Listing,Asking price,Listing link,Address,City,ZIP,Chicago neighborhood,Type,Bedrooms,Full baths,Half baths,Living sq ft,Lot sq ft,Year built,Basement,Garage cars,Estimated value (rough),Last sale price,Last sale date,Map link,Parcel number\r\n";
+  yield "Your pick,Listing,Asking price,Listing link,Address,City,ZIP,Chicago neighborhood,Type,Bedrooms,Full baths,Half baths,Living sq ft,Lot sq ft,Year built,Basement,Garage cars,Estimated value (rough),Last sale price,Last sale date,Research notes,Map link,Parcel number\r\n";
   const row = (h: Home) => {
     const l = memory.listings.get(h.id);
-    return [memory.liked.has(h.id) ? "Liked" : memory.listed.has(h.id) ? "Likely match" : "Maybe", l ? LABEL[l.status] : "Not checked", l?.price, l?.source_url, h.address, h.city, h.zip, h.chicago_neighborhood, h.home_type, h.bedrooms_total, h.full_baths_total, h.half_baths_total, h.living_sqft, h.lot_sqft, h.year_built, h.basement, h.garage_cars, h.estimated_value, h.last_sale_price, h.last_sale_date, `https://www.google.com/maps/search/?api=1&query=${h.latitude},${h.longitude}`, h.id].map(cell).join(",") + "\r\n";
+    return [memory.liked.has(h.id) ? "Liked" : memory.listed.has(h.id) ? "Likely match" : "Maybe", l ? LABEL[l.status] : "Not checked", l?.price, l?.source_url, h.address, h.city, h.zip, h.chicago_neighborhood, h.home_type, h.bedrooms_total, h.full_baths_total, h.half_baths_total, h.living_sqft, h.lot_sqft, h.year_built, h.basement, h.garage_cars, h.estimated_value, h.last_sale_price, h.last_sale_date, (memory.findings.get(h.id) ?? []).map((f) => `${f.wish}: ${f.verdict}, ${f.note}`).join("; "), `https://www.google.com/maps/search/?api=1&query=${h.latitude},${h.longitude}`, h.id].map(cell).join(",") + "\r\n";
   };
   const first = getHomes([...memory.liked, ...memory.list]).filter((h) => !memory.passed.has(h.id)), done = new Set(first.map((h) => h.id));
   for (const h of first) yield row(h);

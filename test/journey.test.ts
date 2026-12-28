@@ -9,6 +9,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 const port = 8799;
 let proc: ChildProcess, client: Client;
 const call = async (name: string, args: any, session?: string) => {
+  if (name === "search_homes") args = { wishes: [], ...args };
   const t = performance.now(), r = (await client.callTool({ name, arguments: args, ...(session ? { _meta: { "openai/session": session } } : {}) })) as any;
   return { ...r, data: r.structuredContent, ms: performance.now() - t };
 };
@@ -70,7 +71,7 @@ test("ask, sample, react, refine, results", async () => {
   const second = r.data.homes.find((h: any) => h.id === fin[1]);
   assert.equal(second.listing, null, "no link, no for-sale label");
   assert.equal(second.checks.at(-1).meets, "unknown", "no link, no finding");
-  assert.equal(r.data.homes.find((h: any) => h.id === fin[0]).checks.at(-1).source, "Our read");
+  assert.equal(r.data.homes.find((h: any) => h.id === fin[0]).checks.at(-1).source, "Researched");
 });
 
 test("a home never comes back while refining, even if ChatGPT forgets to say so, and likes make the list", async () => {
@@ -163,6 +164,39 @@ test("sample cards come before the matches, unless the user asked to skip them",
   assert.equal(early.data.homes.length, 4); assert.match(early.data.next_step, /stage "sample"/);
   assert.equal((await call("search_homes", { criteria: kiln, purpose: "list", user_asked_for_matches: true }, "skipper-2")).data.homes.length, 20);
   assert.equal((await call("search_homes", { criteria: kiln, purpose: "list", liked_ids: [early.data.homes[0].id] }, "after-restart")).data.homes.length, 20);
+});
+
+test("cards only show homes confirmed on every wish the records can't check", async () => {
+  const chat = "pool", wishes = ["Swimming pool", "For sale now"], c = { area: "Greater Grand Crossing", min_bedrooms: 3 }, url = "https://example.com/a";
+  const s = await call("search_homes", { criteria: c, wishes, purpose: "sample" }, chat), ids = s.data.homes.map((h: any) => h.id);
+  assert.equal(ids.length, 12, "a pool of candidates to research");
+  assert.match(s.data.next_step, /Don't show cards yet/);
+  const blocked = await call("show_homes", { stage: "sample", home_ids: ids, criteria: c, wishes }, chat);
+  assert.ok(blocked.isError && /No cards were shown/.test(blocked.content[0].text), "no research, no cards");
+
+  const pool = (home_id: string, verdict = "yes", source_url: string | undefined = url) => ({ home_id, wish: "swimming pool", verdict, note: "Listing mentions a pool", ...(source_url ? { source_url } : {}) });
+  const sale = (home_id: string, status = "for_sale") => ({ home_id, status, price: 300000, source_url: url });
+  const show = await call("show_homes", { stage: "sample", home_ids: ids.slice(0, 5), criteria: c, wishes,
+    findings: [pool(ids[0]), pool(ids[1], "yes", ""), pool(ids[2], "no"), pool(ids[3]), pool(ids[4])], listings: [sale(ids[0]), sale(ids[1]), sale(ids[2]), sale(ids[3], "recently_sold")] }, chat);
+  assert.deepEqual(show.data.homes.map((h: any) => h.id), [ids[0]], "no link, a no, a sold home and a missing listing all stay out");
+  assert.equal(show.data.left_out, 4);
+  assert.ok(show.data.homes[0].checks.every((x: any) => x.meets === "yes") && show.data.homes[0].checks.length === 5);
+  assert.match(show.data.next_step, /all you could confirm/);
+
+  const wrongPlace = (await call("find_place", { addresses: ["3150 W Schubert Ave, Chicago"], criteria: c }, chat)).data.found[0];
+  assert.equal(wrongPlace.fits_criteria, false);
+  assert.ok((await call("show_homes", { stage: "sample", home_ids: [wrongPlace.id], criteria: c, findings: [pool(wrongPlace.id)], listings: [sale(wrongPlace.id)] }, chat)).isError, "research can't override the records");
+
+  // confirmed later, never shown: it comes back first, and ruled-out homes don't come back
+  await call("show_homes", { stage: "sample", home_ids: [ids[4], ids[5]], criteria: c, findings: [pool(ids[5])], listings: [sale(ids[4])] }, chat);
+  const next = await call("search_homes", { criteria: c, wishes, purpose: "sample", liked_ids: [ids[0]] }, chat), again = next.data.homes.map((h: any) => h.id);
+  for (const id of [ids[0], ids[2], ids[3], ids[4]]) assert.ok(!again.includes(id));
+
+  const anyway = await call("show_homes", { stage: "sample", home_ids: again.slice(0, 4), criteria: c, user_accepts_unconfirmed: true }, chat);
+  assert.equal(anyway.data.homes.length, 4);
+  assert.ok(anyway.data.homes.every((h: any) => h.checks.some((x: any) => x.meets === "unknown")), "marked unknown, not passed off as meeting it");
+  const list = await call("search_homes", { criteria: c, wishes, purpose: "list" }, chat);
+  assert.deepEqual(list.data.homes.slice(0, 2).map((h: any) => h.id), [ids[0], ids[4]], "the liked home, then the confirmed one");
 });
 
 test("listings match to homes in one call, and a for-sale tag sticks", async () => {

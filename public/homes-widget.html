@@ -172,7 +172,7 @@ function deck(data) {
   let at = Math.min(saved?.at ?? 0, data.homes.length), sent = saved?.sent ?? false, focusNext = false;
   const save = () => window.openai?.setWidgetState?.({ picks: [...picks], why: [...why], at, sent });
   const steps = data.funnel.length > 1 && el("details", { class: "more", style: { marginBottom: "6px" } },
-    el("summary", {}, el("span", {}, el("strong", {}, num(data.matches)), ` of ${num(data.funnel[0].homes)} homes fit`)),
+    el("summary", {}, el("span", {}, el("strong", {}, num(data.matches)), ` of ${num(data.funnel[0].homes)} homes fit${data.wishes?.length ? " the records" : ""}`)),
     el("ul", { class: "funnel" }, data.funnel.map((f) => el("li", {}, el("span", {}, f.step), el("b", {}, num(f.homes))))));
 
   const draw = () => {
@@ -185,6 +185,7 @@ function deck(data) {
       el("h2", {}, h.address), tags(h), el("p", { class: "soft" }, h.area, h.miles_away != null ? `, ${h.miles_away} miles away` : ""),
       el("div", { class: "facts" }, specs(h).map((s) => el("span", {}, s))),
       el("p", { style: { marginBottom: "10px" } }, el("strong", {}, worth(h)), lastSale(h) && el("span", { class: "soft" }, `. ${lastSale(h)}`)),
+      h.checks.some((c) => c.source_url) && el("ul", { class: "checks", style: { marginBottom: "6px" } }, ...checkList({ checks: h.checks.filter((c) => c.source_url) }).children),
       el("details", { class: "more" }, el("summary", {}, summary(h)), checkList(h))));
     let done = false;
     const choose = (v) => {
@@ -245,7 +246,7 @@ function deck(data) {
         chosen.has(r) ? chosen.delete(r) : chosen.add(r); why.set("all", [...chosen]); e.currentTarget.setAttribute("aria-pressed", String(chosen.has(r))); save();
       } }, r))) : null,
       ready ? el("p", { class: "soft" }, "Feeling calibrated? Your likes will be included.") : null,
-      el("div", { class: "actions", style: toList ? {} : { gridTemplateColumns: "1fr" } }, refine, toList), problem, data.export_url && el("p", { class: "soft small", style: { marginTop: "10px" } }, `All maybes: a spreadsheet of every home that fits${data.matches > 50000 ? " (the first 50,000)" : ` (${num(data.matches)})`}. `, exportButton(data, () => ({ liked: liked.map((h) => h.id).join(), passed: passed.map((h) => h.id).join() }))),
+      el("div", { class: "actions", style: toList ? {} : { gridTemplateColumns: "1fr" } }, refine, toList), problem, data.export_url && el("p", { class: "soft small", style: { marginTop: "10px" } }, `All maybes: a spreadsheet of every home that fits${data.wishes?.length ? " the records" : ""}${data.matches > 50000 ? " (the first 50,000)" : ` (${num(data.matches)})`}. `, exportButton(data, () => ({ liked: liked.map((h) => h.id).join(), passed: passed.map((h) => h.id).join() }))),
       sent ? null : el("button", { type: "button", class: "again", style: { border: 0, padding: "8px 0" }, onclick: () => { at = 0; picks.clear(); why.clear(); draw(); } }, "Go through these again")));
     if (focusNext) (ready ? toList : refine).focus({ preventScroll: true });
   };
@@ -378,12 +379,12 @@ function results(data) {
   const sale = data.homes.filter((h) => h.listing?.status === "for_sale").length;
   if (more) rows.slice(8).forEach((r) => (r.hidden = true));
   app.replaceChildren(
-    el("div", { class: "head" }, el("h2", {}, `${data.homes.length} likely match${data.homes.length === 1 ? "" : "es"}`), el("span", { class: "soft small" }, `of ${num(data.matches)} that fit`)),
+    el("div", { class: "head" }, el("h2", {}, `${data.homes.length} likely match${data.homes.length === 1 ? "" : "es"}`), el("span", { class: "soft small" }, `of ${num(data.matches)} that fit${data.wishes?.length ? " the records" : ""}`)),
     theMap, sale ? el("p", { class: "soft small", style: { margin: "0 2px 8px" } }, el("span", { class: "tag sale" }, "For sale"), ` ${sale} of these ${sale === 1 ? "is" : "are"} listed for sale, in green on the map.`) : "", ...rows, ...(more ? [more] : []),
     el("div", { class: "links", style: { margin: "4px 0" } },
       data.matches > data.homes.length && (() => { const b = el("button", { type: "button", onclick: async () => { b.disabled = true; try { await say("These look right. Find more homes like them."); b.textContent = "Asked for more"; } catch { b.disabled = false; b.textContent = "That didn't send. Try again"; } } }, "Find more like these"); return b; })(),
       exportButton(data)),
-    data.export_url ? el("p", { class: "soft small", style: { margin: "2px" } }, `All maybes is a spreadsheet of ${data.matches > 50000 ? `the first 50,000 of ${num(data.matches)}` : `all ${num(data.matches)}`} homes that fit, without the ones you passed on.`) : "",
+    data.export_url ? el("p", { class: "soft small", style: { margin: "2px" } }, `All maybes is a spreadsheet of ${data.matches > 50000 ? `the first 50,000 of ${num(data.matches)}` : `all ${num(data.matches)}`} homes that fit${data.wishes?.length ? " the records" : ""}, without the ones you passed on.`) : "",
     el("p", { class: "soft small", style: { margin: "10px 2px" } }, "Estimates are rough and typically 10 to 17% off. County records are from 2025, so recent work may be missing."));
 }
 

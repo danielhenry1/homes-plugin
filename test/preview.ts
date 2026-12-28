@@ -5,6 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 const api = process.env.SERVER ?? "http://localhost:8787/mcp";
+const wishes = ["Good light"]; // made-up research below, so the preview shows every kind of label
 const criteria = { near: { label: "Logan Square", latitude: 41.9231, longitude: -87.7093 }, radius_miles: 2, kind: "house", min_bedrooms: 3, garage: true, basement: "unfinished" };
 
 createServer(async (req, res) => {
@@ -14,13 +15,13 @@ createServer(async (req, res) => {
   const html = ((await client.readResource({ uri: "ui://nespresso/homes.html" })).contents[0] as any).text;
   if (url.pathname === "/card") { // as strict as the frame ChatGPT uses: no network except images from our server
     res.writeHead(200, { "content-type": "text/html", "content-security-policy": `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src ${new URL(api).origin} https://basemap.nationalmap.gov data:` }).end(html); return client.close(); }
-  const found = (await client.callTool({ name: "search_homes", arguments: { criteria, purpose: stage === "sample" ? "sample" : "list" } })) as any;
+  const found = (await client.callTool({ name: "search_homes", arguments: { criteria, wishes, user_asked_for_matches: true, purpose: stage === "sample" ? "sample" : "list" } })) as any;
   const ids = found.structuredContent.homes.map((h: any) => h.id);
   const result = await client.callTool({ name: "show_homes", arguments: {
-    stage, home_ids: ids, criteria, reading: "I read \"somewhere for a kiln\" as a garage and an unfinished basement.",
+    stage, home_ids: stage === "sample" ? ids.slice(0, 4) : ids, criteria, wishes, reading: "I read \"somewhere for a kiln\" as a garage and an unfinished basement.",
     // made-up research, so the preview shows every kind of label
     ...(stage === "results" ? { findings: [{ home_id: ids[0], wish: "Good light", verdict: "yes", note: "Preview text, not a real finding", source_url: "https://example.com" }, { home_id: ids[1], wish: "Good light", verdict: "unclear", note: "Nothing found online" }],
-      listings: [{ home_id: ids[2], status: "for_sale", price: 899000, source_url: "https://example.com" }] } : {}),
+      listings: [{ home_id: ids[2], status: "for_sale", price: 899000, source_url: "https://example.com" }] } : { findings: ids.slice(0, 4).map((id: string) => ({ home_id: id, wish: "Good light", verdict: "yes", note: "Preview text, not a real finding", source_url: "https://example.com" })) }),
   } });
   await client.close();
   res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><meta name="viewport" content="width=device-width"><title>Card preview</title>
