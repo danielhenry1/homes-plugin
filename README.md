@@ -1,4 +1,4 @@
-# Nespresso
+# Camelot
 
 A ChatGPT plugin that finds any home in Cook County, Illinois (Chicago and its suburbs), for any reason, whether or not it's for sale.
 
@@ -9,9 +9,9 @@ Ask *"a 3-bedroom house near Logan Square with somewhere to put a kiln"*. The se
 ## Try it in ChatGPT
 
 1. Open [Plugins](https://chatgpt.com/plugins), select the plus button, then **Add custom MCP server**.
-2. Name it Nespresso, paste `https://cook-county-homes.fly.dev/mcp` and choose **No authentication**.
+2. Name it Camelot, paste `https://cook-county-homes.fly.dev/mcp` and choose **No authentication**.
 3. Accept the risk warning if you're comfortable with it, select **Create as a plugin**, and install it.
-4. In a new chat, type `@`, pick Nespresso, and ask for a home.
+4. In a new chat, type `@`, pick Camelot, and ask for a home.
 
 It was built and tested on a free ChatGPT account. If you don't see the option to add a server, your account or workspace may not allow it.
 
@@ -90,7 +90,7 @@ This walks the journey against a real server. To see the cards without ChatGPT, 
 
 ## Troubleshoot
 
-`logs/nespresso.log` lists every request, how long it took and what failed. Watch it live with `tail -f logs/nespresso.log`.
+`logs/camelot.log` lists every request, how long it took and what failed. Watch it live with `tail -f logs/camelot.log`.
 
 **"Couldn't open Show homes" in ChatGPT.** ChatGPT opens its own stored copy of the card, so this can happen with nothing wrong in the log. Remove the plugin in ChatGPT and add it again with a new ending on the address, such as `/mcp/2`. Don't change the card's address (`WIDGET` in `server.ts`).
 

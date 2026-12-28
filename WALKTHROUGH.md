@@ -1,4 +1,4 @@
-# Nespresso: product walkthrough
+# Camelot: product walkthrough
 
 Find any home, for any reason, whether or not it's for sale.
 
@@ -45,11 +45,11 @@ The flow narrows in four steps, cheapest first:
 | Step | Who does it | What happens |
 |---|---|---|
 | 1. Prompt | You | Say what you want in your own words |
-| 2. Objective refine | Nespresso | Checks the records and shows how many homes are left after each criterion |
+| 2. Objective refine | Camelot | Checks the records and shows how many homes are left after each criterion |
 | 3. Subjective refine | ChatGPT | Researches what the records can't answer, with a link for each finding |
 | 4. User refine | You | Like or pass on up to four homes that meet every criterion |
 
-**Getting more precise is part of the flow.** People know what they want when they see it, so refining had to be fast. You like or pass on a few cards, and can say what put you off in one tap. Nespresso looks for what separates your likes from your passes, suggests a rule, and asks before using it.
+**Getting more precise is part of the flow.** People know what they want when they see it, so refining had to be fast. You like or pass on a few cards, and can say what put you off in one tap. Camelot looks for what separates your likes from your passes, suggests a rule, and asks before using it.
 
 **It doesn't need a skill.** Skills weren't available on my free ChatGPT account, so the playbook lives in the server's instructions and in each tool's reply. I tested it on a free account, and nothing in it needs a paid feature.
 

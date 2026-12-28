@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Nespresso homes</title>
+<title>Camelot homes</title>
 <style>
   :root { color-scheme: light; --bg:#fff; --ink:#1c1b19; --soft:#66625c; --line:#e4e0d9; --tint:#f6f3ee; --brand:#7a4a2b; --on-brand:#fff; --yes:#24704a; --no:#b0432f; --maybe:#7b6a35; }
   :root[data-theme="dark"] { color-scheme: dark; --bg:#212121; --ink:#f1efec; --soft:#b3aea6; --line:#3d3a37; --tint:#2c2a28; --brand:#d9a57f; --on-brand:#231710; --yes:#7fcfa3; --no:#ef9a88; --maybe:#d8c27a; }
@@ -112,7 +112,7 @@ window.addEventListener("message", (e) => {
   if (m.method === "ui/notifications/host-context-changed") theme(m.params?.theme);
   if (m.method === "ui/resource-teardown" && m.id != null) post({ id: m.id, result: {} });
 });
-const ready = ask("ui/initialize", { appInfo: { name: "nespresso-homes", version: "1.0.0" }, appCapabilities: {}, protocolVersion: "2026-01-26" })
+const ready = ask("ui/initialize", { appInfo: { name: "camelot-homes", version: "1.0.0" }, appCapabilities: {}, protocolVersion: "2026-01-26" })
   .then((r) => { theme(r?.hostContext?.theme); post({ method: "ui/notifications/initialized", params: {} }); });
 ready.catch((err) => console.error("Could not connect to the chat", err));
 theme(window.openai?.theme ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));

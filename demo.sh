@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Starts Nespresso and a temporary public address for ChatGPT. Ctrl+C stops both.
+# Starts Camelot and a temporary public address for ChatGPT. Ctrl+C stops both.
 set -euo pipefail
 cd "$(dirname "$0")"
 port="${PORT:-8790}"

@@ -10,20 +10,20 @@ import { googleOn, map as googleMap, street } from "./src/google.ts";
 import { confirmed, dropped, getExport, restore, note, standing, react, recall, saveExport, type Listing, type Memory } from "./src/memory.ts";
 import { checks, count, everyMatch, findAddress, findPlace, getHomes, HOMES_TOTAL, DEFAULT_MILES, inArea, milesBetween, pattern, search, settle, whatIf, type Criteria, type Home } from "./src/homes.ts";
 
-// Keep this address fixed. ChatGPT opens its own stored copy of the card, and pointing it at a new address can leave it with none.
+// Keep this address fixed, old name included. ChatGPT opens its own stored copy of the card, and pointing it at a new address can leave it with none.
 const WIDGET = "ui://nespresso/homes.html";
 const OLD_WIDGETS = [1, 2, 3].map((v) => `ui://nespresso/homes-v${v}.html`);
 const widgetHtml = readFileSync(new URL("./public/homes-widget.html", import.meta.url), "utf8");
 
-// logs/nespresso.log: what was asked for, how long it took and what failed. No search details, so nothing personal ends up here.
+// logs/camelot.log: what was asked for, how long it took and what failed. No search details, so nothing personal ends up here.
 const logDir = new URL("./logs/", import.meta.url);
 mkdirSync(logDir, { recursive: true });
-const log = (text: string) => { const line = `${new Date().toISOString()} ${text}`; console.log(line); try { appendFileSync(new URL("nespresso.log", logDir), line + "\n"); } catch {} };
+const log = (text: string) => { const line = `${new Date().toISOString()} ${text}`; console.log(line); try { appendFileSync(new URL("camelot.log", logDir), line + "\n"); } catch {} };
 
 const COUNTY = "Cook County, Illinois (Chicago and its suburbs)";
 
 // ChatGPT reads this alongside the tool descriptions. The first 512 characters matter most, so the order of steps comes first.
-const INSTRUCTIONS = `Nespresso finds homes in ${COUNTY}, for sale or not. Steps, in order: 1) search_homes purpose "sample": the records narrow the homes. 2) Web-research the candidates for every wish records can't check. 3) show_homes stage "sample" with only homes confirmed on ALL wishes, then STOP for likes and passes. 4) learn_from_reactions; offer another round or "20 likely matches". 5) If asked: search_homes purpose "list", show_homes stage "results".
+const INSTRUCTIONS = `Camelot finds homes in ${COUNTY}, for sale or not. Steps, in order: 1) search_homes purpose "sample": the records narrow the homes. 2) Web-research the candidates for every wish records can't check. 3) show_homes stage "sample" with only homes confirmed on ALL wishes, then STOP for likes and passes. 4) learn_from_reactions; offer another round or "20 likely matches". 5) If asked: search_homes purpose "list", show_homes stage "results".
 
 Splitting a request: criteria is what the records can check. wishes is everything else the user asked for: a pool, being for sale, good light, a renovated kitchen. List every one, in a few words each. If criteria stand in for a vague wish, say so in one line ("room for a kiln" = garage and unfinished basement) and leave it out of wishes. Pass the full criteria and wishes every time, and every like and pass so far.
 
@@ -109,8 +109,8 @@ const reply = (data: Record<string, unknown>, next: string) => ({
 const problem = (text: string) => ({ isError: true, content: [{ type: "text" as const, text }] });
 const httpUrl = (u?: string) => (u && /^https?:\/\/[^\s"'<>]+\.[^\s"'<>]+$/i.test(u) ? u : undefined);
 
-function createNespresso(origin: string) {
-  const server = new McpServer({ name: "nespresso", title: "Nespresso", version: "1.0.0" }, { instructions: INSTRUCTIONS });
+function createCamelot(origin: string) {
+  const server = new McpServer({ name: "camelot", title: "Camelot", version: "1.0.0" }, { instructions: INSTRUCTIONS });
 
   // ChatGPT keeps using the card address it saw when the plugin was last refreshed, so older addresses must keep working
   for (const uri of [WIDGET, ...OLD_WIDGETS]) registerAppResource(server, uri === WIDGET ? "homes" : `homes-v${uri.match(/\d+/)![0]}`, uri, {}, async () => ({
@@ -142,7 +142,7 @@ function createNespresso(origin: string) {
         return out;
       } catch (error) {
         log(`tool ${name} FAILED ${(error as Error)?.stack ?? error}`);
-        return problem("Something went wrong on the Nespresso server. Tell the user, and try once more with simpler criteria.");
+        return problem("Something went wrong on the Camelot server. Tell the user, and try once more with simpler criteria.");
       }
     });
 
@@ -402,7 +402,7 @@ createServer(async (req, res) => {
   for (const [k, v] of Object.entries(cors)) res.setHeader(k, v);
 
   if (req.method === "OPTIONS") return void res.writeHead(204).end();
-  if (req.method === "GET" && path === "/") return void res.writeHead(200, { "content-type": "text/plain" }).end("Nespresso is running. The MCP endpoint is /mcp.");
+  if (req.method === "GET" && path === "/") return void res.writeHead(200, { "content-type": "text/plain" }).end("Camelot is running. The MCP endpoint is /mcp.");
 
   const file = path.match(/^\/export\/([\w-]{36})\.csv$/);
   if (req.method === "GET" && file) {
@@ -412,7 +412,7 @@ createServer(async (req, res) => {
     const q = new URL(req.url!, "http://x").searchParams, ids = (k: string) => (q.get(k) ?? "").split(",").filter((x) => /^\d{14}$/.test(x)).slice(0, 25);
     react(saved.memory, ids("liked"), ids("passed"));
     log("export downloaded");
-    res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="nespresso-${saved.cards ? "shortlist" : "maybes"}.csv"`, "cache-control": "no-store", "x-robots-tag": "noindex" });
+    res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="camelot-${saved.cards ? "shortlist" : "maybes"}.csv"`, "cache-control": "no-store", "x-robots-tag": "noindex" });
     // the leading mark tells Excel the file is UTF-8
     return void Readable.from((function* () { yield "\uFEFF"; let part = ""; for (const line of saved.cards ? shortlistRows(saved.cards, saved.memory) : exportRows(saved.criteria, saved.memory)) if ((part += line).length > 60_000) { yield part; part = ""; } yield part; })()).pipe(res);
   }
@@ -433,7 +433,7 @@ createServer(async (req, res) => {
 
   // the optional ending lets the same server be added to ChatGPT again as a new connection, e.g. /mcp/2
   if (/^\/mcp(\/[\w-]{1,20})?$/.test(path) && ["POST", "GET", "DELETE"].includes(req.method ?? "")) {
-    const server = createNespresso(origin);
+    const server = createCamelot(origin);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on("close", () => { transport.close(); server.close(); });
     try {
@@ -466,6 +466,6 @@ createServer(async (req, res) => {
     return;
   }
   res.writeHead(404).end("Not found");
-}).listen(port, process.env.HOST ?? "127.0.0.1", () => console.log(`Nespresso MCP server on http://localhost:${port}/mcp, ${HOMES_TOTAL.toLocaleString("en-US")} homes, ${googleOn ? "Street View" : "aerial"} photos`));
+}).listen(port, process.env.HOST ?? "127.0.0.1", () => console.log(`Camelot MCP server on http://localhost:${port}/mcp, ${HOMES_TOTAL.toLocaleString("en-US")} homes, ${googleOn ? "Street View" : "aerial"} photos`));
 // hosts stop a server with this signal before replacing it
 process.on("SIGTERM", () => process.exit(0));
