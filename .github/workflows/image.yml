@@ -21,7 +21,7 @@ jobs:
           ask() { curl -sf -m 60 -w '\n%{time_total}s\n' localhost:8080/mcp -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" > out.json; tail -1 out.json; }
           ask search_homes '{"criteria":{"area":"Logan Square","min_bedrooms":3},"wishes":[],"purpose":"sample"}'; grep -q '"homes":1438630' out.json; grep -q '"address"' out.json
           ask search_homes '{"criteria":{"kind":"house","garage":true},"wishes":[],"purpose":"sample"}'; grep -q '"address"' out.json
-          for i in 1 2 3 4 5 6; do ask search_homes "{\"criteria\":{\"outline\":{\"label\":\"o\",\"corners\":[\"42.1, -88.2\",\"42.1, -87.6\",\"41.5, -87.55\",\"41.5, -88.$i\"]}},\"wishes\":[],\"purpose\":\"sample\"}"; grep -q '"address"' out.json; done
+          for i in 1 2 3 4 5 6; do ask search_homes "{\"criteria\":{\"outline\":{\"label\":\"o\",\"corners\":[\"42.1, -88.2\",\"42.1, -87.6\",\"41.5, -87.55\",\"41.5, -88.0$i\"]}},\"wishes\":[],\"purpose\":\"sample\"}"; grep -q '"address"' out.json; done
           ask export_maybes '{"criteria":{"kind":"house"}}'; url=$(grep -o '/export/[a-z0-9-]*\.csv' out.json | head -1)
           test "$(curl -sf "localhost:8080$url" | wc -l)" -eq 50001
           docker stats --no-stream homes; docker inspect -f 'out of memory: {{.State.OOMKilled}}, running: {{.State.Running}}' homes
