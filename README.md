@@ -1,10 +1,29 @@
 # Nespresso
 
-A ChatGPT plugin that finds any home in Cook County, Illinois, for any reason, whether or not it's for sale.
+A ChatGPT plugin that finds any home in Cook County, Illinois (Chicago and its suburbs), for any reason, whether or not it's for sale.
 
 Ask *"a 3-bedroom house near Logan Square with somewhere to put a kiln"*. The server checks all 1,438,630 homes against the records, ChatGPT researches what records can't answer, you swipe through a few that pass both, and then you get 20 likely matches.
 
-## Run it
+**Start with the [product walkthrough](WALKTHROUGH.md)** for the decisions, three example searches, the limits and what's next. This page covers trying it and how it's built.
+
+## Try it in ChatGPT
+
+1. Open [Plugins](https://chatgpt.com/plugins), select the plus button, then **Add custom MCP server**.
+2. Name it Nespresso, paste `https://cook-county-homes.fly.dev/mcp` and choose **No authentication**.
+3. Accept the risk warning if you're comfortable with it, select **Create as a plugin**, and install it.
+4. In a new chat, type `@`, pick Nespresso, and ask for a home.
+
+It was built and tested on a free ChatGPT account. If you don't see the option to add a server, your account or workspace may not allow it.
+
+Some to try:
+
+- *A 3-bedroom house near Logan Square, with somewhere to put a kiln.*
+- *A 3-bedroom house under $500,000, walking distance to any public pool.*
+- *I can't describe my dream home, but I'll know it when I see it. A house within a mile of Logan Square.*
+
+At any point, ask for **20 likely matches** or to **export all maybes**.
+
+## Run it yourself
 
 Needs Node.js 22.13 or later, [DuckDB](https://duckdb.org), sqlite3 (included with macOS) and [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/).
 
@@ -12,9 +31,7 @@ Needs Node.js 22.13 or later, [DuckDB](https://duckdb.org), sqlite3 (included wi
 ./demo.sh
 ```
 
-The first run builds the database from `data/homes.parquet`, which takes under a minute. It then prints a Server URL.
-
-In ChatGPT, open [Plugins](https://chatgpt.com/plugins), select the plus button, then **Add custom MCP server**. Paste the URL and choose **No authentication**. In a new chat, type `@` and pick it.
+The first run builds the database from `data/homes.parquet`, which takes under a minute. It then prints a Server URL. Add it to ChatGPT with the steps above.
 
 ## Turn on Street View
 
@@ -61,7 +78,7 @@ Without a key, cards show blurry aerial photos. For street photos, create a Goog
 
 - **Size:** the database is about 780 MB on disk. Plan for 1 GB of memory and 3 GB of disk.
 - **One copy only.** Likes, passes, research and export links live in memory, so a second copy wouldn't see them, and a restart or sleep clears them.
-- **The address is open.** ChatGPT connects without a login, so anyone with the address can search and use up the day's photos. The Google key never leaves the server, but the server's own daily cap resets when it restarts. Set a daily quota of 300 on both APIs in [Google Cloud](https://console.cloud.google.com/google/maps-apis/quotas), which holds whatever happens to the server.
+- **The address is open.** ChatGPT connects without a login, so anyone with the address can search and use up the day's photos. The Google key never leaves the server, but the server's own daily cap resets when it restarts. If your Google account allows it, also set a daily quota of 300 on both APIs in [Google Cloud](https://console.cloud.google.com/google/maps-apis/quotas), which holds whatever happens to the server. The demo runs on the server's cap alone.
 
 ## Test it
 
@@ -79,6 +96,10 @@ This walks the journey against a real server. To see the cards without ChatGPT, 
 
 ## Limits
 
-- Cook County only.
-- The records don't say what's for sale. ChatGPT looks that up on the web for the finalists.
+- Cook County only. Apartment buildings with more than six units aren't included.
+- The records don't say what's for sale. ChatGPT looks that up on the web.
+- 74% of Chicago condos have no bedroom count on record. They're counted as unknown.
+- The server checks that a web finding has a link, not that the page supports it.
 - Estimated values are rough: half land within about 10% of the sale price for condos and 17% for houses.
+
+More on limits, fair housing and privacy is in the [walkthrough](WALKTHROUGH.md#6-limits-risks-and-how-id-measure-it).
