@@ -7,7 +7,7 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "start": "node --experimental-strip-types --disable-warning=ExperimentalWarning server.ts",
+    "start": "node --experimental-strip-types --disable-warning=ExperimentalWarning --env-file-if-exists=.env server.ts",
     "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test test/journey.test.ts",
     "preview": "node --experimental-strip-types --disable-warning=ExperimentalWarning test/preview.ts",
     "demo": "./demo.sh"

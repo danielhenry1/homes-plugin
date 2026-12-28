@@ -8,8 +8,8 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 
 const port = 8799;
 let proc: ChildProcess, client: Client;
-const call = async (name: string, args: any) => {
-  const t = performance.now(), r = (await client.callTool({ name, arguments: args })) as any;
+const call = async (name: string, args: any, session?: string) => {
+  const t = performance.now(), r = (await client.callTool({ name, arguments: args, ...(session ? { _meta: { "openai/session": session } } : {}) })) as any;
   return { ...r, data: r.structuredContent, ms: performance.now() - t };
 };
 before(async () => {
@@ -24,7 +24,7 @@ const kiln = { near: { label: "Logan Square", latitude: 41.9231, longitude: -87.
 
 test("the workflow is in the first 512 characters of the server instructions", () => {
   const first = client.getInstructions()!.slice(0, 512);
-  for (const word of ["search_homes", "show_homes", "STOP", "learn_from_reactions", "finalists", "results"]) assert.ok(first.includes(word), word);
+  for (const word of ["search_homes", "show_homes", "STOP", "learn_from_reactions", "list of 20", "results"]) assert.ok(first.includes(word), word);
 });
 
 test("every tool is read-only, so ChatGPT need not ask before each step", async () => {
@@ -49,10 +49,11 @@ test("ask, sample, react, refine, results", async () => {
   const learned = await call("learn_from_reactions", { criteria: kiln, liked_ids: sorted.slice(0, 1), passed_ids: sorted.slice(1) });
   assert.ok(learned.data.suggestion.homes_left > 0);
 
-  const f = await call("search_homes", { criteria: learned.data.suggestion.suggested_criteria, purpose: "finalists", liked_ids: sorted.slice(0, 1), exclude_ids: ids });
+  const f = await call("search_homes", { criteria: learned.data.suggestion.suggested_criteria, purpose: "list", size: 6, liked_ids: sorted.slice(0, 1), passed_ids: sorted.slice(1) });
   assert.equal(f.data.matches, learned.data.suggestion.homes_left);
   const fin = f.data.homes.map((h: any) => h.id);
-  assert.ok(!fin.some((id: string) => ids.includes(id)), "homes already shown stay out");
+  assert.equal(fin[0], sorted[0], "the liked home leads the list");
+  assert.ok(!fin.some((id: string) => sorted.slice(1).includes(id)), "passed homes stay out");
 
   const r = await call("show_homes", {
     stage: "results", home_ids: fin, criteria: kiln,
@@ -64,6 +65,40 @@ test("ask, sample, react, refine, results", async () => {
   assert.equal(second.listing, null, "no link, no for-sale label");
   assert.equal(second.checks.at(-1).meets, "unknown", "no link, no finding");
   assert.equal(r.data.homes.find((h: any) => h.id === fin[0]).checks.at(-1).source, "Our read");
+});
+
+test("a home never comes back while refining, even if ChatGPT forgets to say so, and likes make the list", async () => {
+  const chat = "chat-1", seen = new Set<string>(), liked: string[] = [], passed: string[] = [];
+  for (let round = 0; round < 4; round++) {
+    const s = await call("search_homes", { criteria: kiln, purpose: "sample" }, chat);
+    const ids = s.data.homes.map((h: any) => h.id);
+    assert.equal(ids.length, 4);
+    for (const id of ids) { assert.ok(!seen.has(id), `round ${round + 1} repeated ${id}`); seen.add(id); }
+    await call("show_homes", { stage: "sample", home_ids: ids, criteria: kiln }, chat);
+    const learned = await call("learn_from_reactions", { criteria: kiln, liked_ids: ids.slice(0, 1), passed_ids: ids.slice(1) }, chat);
+    assert.match(learned.data.next_step, /list of 20 homes/);
+    assert.equal(learned.data.ready_for_list, round > 0);
+    assert.equal(learned.data.liked.length, round + 1, "likes add up over rounds");
+    liked.push(ids[0]); passed.push(...ids.slice(1));
+  }
+  const again = await call("show_homes", { stage: "sample", home_ids: liked, criteria: kiln }, chat);
+  assert.ok(again.isError, "liked homes can't be dealt again");
+
+  const list = await call("search_homes", { criteria: { ...kiln, min_lot_sqft: 4000 }, purpose: "list" }, chat);
+  const listed = list.data.homes.map((h: any) => h.id);
+  assert.equal(new Set(listed).size, 20);
+  for (const id of liked) assert.ok(listed.includes(id), "every like is on the list");
+  for (const id of passed) assert.ok(!listed.includes(id), "no pass is on the list");
+  const shown = await call("show_homes", { stage: "results", home_ids: listed.slice(0, 4), criteria: kiln }, chat);
+  assert.equal(shown.data.homes.length, 20, "the rest of the list is added");
+  assert.equal(shown.data.homes.filter((h: any) => h.liked).length, 4);
+
+  const more = await call("search_homes", { criteria: kiln, purpose: "list", more: true }, chat);
+  assert.ok(more.data.homes.length === 20 && !more.data.homes.some((h: any) => listed.includes(h.id) || passed.includes(h.id)));
+  const other = await call("search_homes", { criteria: { area: "Evanston" }, purpose: "list" }, chat);
+  assert.ok(other.data.homes.every((h: any) => h.area === "Evanston"), "likes don't follow the user to a different place");
+  const stranger = await call("search_homes", { criteria: kiln, purpose: "sample" }, "chat-2");
+  assert.ok(stranger.data.homes.some((h: any) => seen.has(h.id)), "conversations don't share memory");
 });
 
 test("lowest value on the block really is the lowest", async () => {
@@ -104,7 +139,7 @@ test("odd input is refused or handled, never crashes", async () => {
   assert.ok((await call("search_homes", { criteria: { near: { label: "NYC", latitude: 40.7, longitude: -74 } }, purpose: "sample" })).isError);
   assert.ok((await call("show_homes", { stage: "sample", home_ids: ["00000000000000"], criteria: {} })).isError);
   assert.equal((await call("search_homes", { criteria: { area: "x' OR 1=1 --" }, purpose: "sample" })).data.matches, 0);
-  assert.equal((await call("search_homes", { criteria: { ...kiln, min_bedrooms: 23 }, purpose: "finalists" })).data.homes.length, 0);
+  assert.equal((await call("search_homes", { criteria: { ...kiln, min_bedrooms: 23 }, purpose: "list" })).data.homes.length, 0);
 });
 
 test("fast enough for a chat", async () => {

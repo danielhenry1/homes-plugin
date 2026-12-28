@@ -102,7 +102,7 @@ export function count(c: Criteria) {
   return { funnel: [{ step: "All of Cook County", homes: total }, ...rs.map((r, i) => ({ step: r.label, homes: counts[i] }))], matches: counts.at(-1) ?? total };
 }
 
-export function search(c: Criteria, pick: number, opts: { exclude?: string[]; liked?: Home[] } = {}) {
+export function search(c: Criteria, pick: number, opts: { exclude?: string[]; liked?: Home[]; ranked?: boolean } = {}) {
   const rs = rules(c), all = where(rs), args = argsOf(rs), exclude = opts.exclude ?? [];
   const { funnel, matches } = count(c);
   // SQL's third answer, neither yes nor no: a field the criteria need is blank for this home
@@ -112,15 +112,15 @@ export function search(c: Criteria, pick: number, opts: { exclude?: string[]; li
   const skip = exclude.length ? `AND id NOT IN (${exclude.map(() => "?").join(",")})` : "";
   let homes: Home[];
   const nearFirst = c.near ? milesSql(c.near) : "substr(id, -7)";
-  if (opts.liked?.length) {
+  if (opts.ranked) {
     // closest in size, age, value and place to the homes the user liked
     const parts = (["living_sqft", "lot_sqft", "estimated_value"] as const).flatMap((k) => {
-      const v = opts.liked!.map((h) => h[k]).filter((x) => x > 0);
+      const v = (opts.liked ?? []).map((h) => h[k]).filter((x) => x > 0);
       if (!v.length) return [];
       const mid = v.reduce((a, b) => a + b, 0) / v.length;
       return [`coalesce(min(1.0, abs(${k} - ${mid}) / ${mid}), 0.7)`];
     });
-    const yrs = opts.liked.map((h) => h.year_built).filter((x) => x > 0);
+    const yrs = (opts.liked ?? []).map((h) => h.year_built).filter((x) => x > 0);
     if (yrs.length) parts.push(`coalesce(min(1.0, abs(year_built - ${yrs.reduce((a, b) => a + b, 0) / yrs.length}) / 50.0), 0.7)`);
     if (c.near) parts.push(`${milesSql(c.near)} / ${2 * (c.radius_miles ?? DEFAULT_MILES)}`);
     homes = db.prepare(`SELECT * FROM homes WHERE ${all} ${skip} ORDER BY ${parts.join(" + ") || nearFirst}, id LIMIT ?`).all(...args, ...exclude, pick) as Home[];

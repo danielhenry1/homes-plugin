@@ -16,12 +16,18 @@ The first run builds the database from `data/homes.parquet`, which takes under a
 
 In ChatGPT, open [Plugins](https://chatgpt.com/plugins), select the plus button, then **Add custom MCP server**. Paste the URL and choose **No authentication**. In a new chat, type `@` and pick it.
 
+## Turn on Street View
+
+Without a key, cards show blurry aerial photos. For street photos, create a Google Maps API key with only the **Street View Static API** and **Maps Static API** enabled, put it in `.env` (see `.env.example`), and restart. Google requires billing to be set up. The server stops at 300 Google images a day; change that with `GOOGLE_DAILY_LIMIT`.
+
 ## How it fits together
 
 | Piece | Job |
 |---|---|
 | `server.ts` | The five tools, and the instructions ChatGPT reads on connecting |
 | `src/homes.ts` | Every question asked of the data |
+| `src/memory.ts` | Which homes each conversation has seen, liked and passed on |
+| `src/google.ts` | Street View and Google's map, when a key is set |
 | `src/aerial.ts` | Aerial photos from the USGS, kept after the first fetch |
 | `public/homes-widget.html` | The like / pass cards, and the map and results |
 | `data/` | The homes, and the scripts that built them ([details](data/README.md)) |
@@ -31,11 +37,11 @@ In ChatGPT, open [Plugins](https://chatgpt.com/plugins), select the plus button,
 | `find_place` | Turns an address, neighborhood, suburb or ZIP code into a point |
 | `search_homes` | Applies the criteria, counts what's left at each step, picks a few homes |
 | `explain_limits` | Shows what loosening each criterion would open up |
-| `show_homes` | Shows like / pass cards, or researched results on a map |
-| `learn_from_reactions` | Finds what separates likes from passes and suggests a rule |
+| `show_homes` | Shows like / pass cards, or the list on a map |
+| `learn_from_reactions` | Finds what separates likes from passes, suggests a rule, and offers the list |
 
 - **No skill needed.** The order of steps lives in the server's instructions and in each tool's result, so it works on accounts without skills.
-- **Nothing is stored about the user.** ChatGPT passes the criteria and likes on each call, so every tool is read-only.
+- **It remembers the conversation, not the person.** The server keeps the homes seen, liked and passed on under ChatGPT's anonymous conversation id, in memory only, so homes don't repeat and likes reach the list. A restart clears it.
 - **Claims need a source.** A web finding or for-sale label without a link is shown as unknown.
 
 ## Test it

@@ -5,18 +5,20 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
 import { aerial } from "./src/aerial.ts";
-import { checks, count, findPlace, getHomes, HOMES_TOTAL, milesBetween, pattern, search, whatIf, type Criteria, type Home } from "./src/homes.ts";
+import { googleOn, map as googleMap, street } from "./src/google.ts";
+import { react, recall, type Memory } from "./src/memory.ts";
+import { checks, count, findPlace, getHomes, HOMES_TOTAL, DEFAULT_MILES, milesBetween, pattern, search, whatIf, type Criteria, type Home } from "./src/homes.ts";
 
-const WIDGET = "ui://nespresso/homes-v1.html";
+const WIDGET = "ui://nespresso/homes-v2.html";
 const widgetHtml = readFileSync(new URL("./public/homes-widget.html", import.meta.url), "utf8");
 const COUNTY = "Cook County, Illinois (Chicago and its suburbs)";
 
 // ChatGPT reads this alongside the tool descriptions. The first 512 characters matter most, so the order of steps comes first.
-const INSTRUCTIONS = `Nespresso finds homes in ${COUNTY}, for sale or not. Steps: 1) search_homes with every wish turned into criteria. 2) Same turn: show_homes stage "sample", then STOP and wait for likes and passes. 3) learn_from_reactions, ask the user to confirm its suggestion, wait. 4) search_homes purpose "finalists". 5) Search the web for up to 4 finalists. 6) show_homes stage "results" with what you found.
+const INSTRUCTIONS = `Nespresso finds homes in ${COUNTY}, for sale or not. Steps: 1) search_homes purpose "sample". 2) Same turn: show_homes stage "sample", then STOP for likes and passes. 3) learn_from_reactions; offer another round or "a list of 20 homes", then wait. Repeat 1-3 as wanted. 4) For the list: search_homes purpose "list", web-search the top 4, then show_homes stage "results". The list is the goal: steer there once taste is clear.
 
-Turning wishes into criteria: say in one line how you read a vague wish, e.g. "room for a kiln" = garage and unfinished basement. Keep what records can't answer (light, charm, layout) for step 5. Pass the full criteria every time; nothing is remembered between calls.
+Turning wishes into criteria: say in one line how you read a vague wish, e.g. "room for a kiln" = garage and unfinished basement. Keep what records can't answer (light, charm, layout) for step 4. Pass the full criteria every time, and every like and pass so far.
 
-For sale first: the records don't say what is for sale. In step 5, make one web search for current listings that fit the criteria, look up promising addresses with find_place, and include those homes in show_homes. Then check the finalists for listing status and past listings, which often describe the inside. Only report what a page says, with its link. Finding nothing is normal for a home that isn't for sale: report "unclear", never guess.
+For sale first: the records don't say what is for sale. In step 4, make one web search for current listings that fit the criteria, look up promising addresses with find_place, and include those homes in show_homes. Then check the top 4 for listing status and past listings, which often describe the inside. Only report what a page says, with its link. Finding nothing is normal for a home that isn't for sale: report "unclear", never guess.
 
 Wording: "estimated value" is a rough calculation, never a price. Blank records mean unknown, not no.
 
@@ -80,16 +82,16 @@ function createNespresso(origin: string) {
     contents: [{
       uri: WIDGET,
       mimeType: RESOURCE_MIME_TYPE,
-      text: widgetHtml.replace("__ORIGIN__", origin),
-      _meta: { ui: { prefersBorder: false, csp: { connectDomains: [], resourceDomains: [origin, "https://basemap.nationalmap.gov"] } } },
+      text: widgetHtml.replace("__ORIGIN__", origin).replace("__PHOTOS__", googleOn ? "street" : "aerial"),
+      _meta: { ui: { prefersBorder: false, csp: { connectDomains: [], resourceDomains: googleOn ? [origin] : [origin, "https://basemap.nationalmap.gov"] } } },
     }],
   }));
 
-  const tool = (name: string, config: any, run: (args: any) => any) =>
-    registerAppTool(server, name, { annotations: READ_ONLY, ...config, _meta: config._meta ?? {} }, async (args: any) => {
+  const tool = (name: string, config: any, run: (args: any, memory: Memory) => any) =>
+    registerAppTool(server, name, { annotations: READ_ONLY, ...config, _meta: config._meta ?? {} }, async (args: any, extra: any) => {
       const started = performance.now();
       try {
-        const out = await run(args);
+        const out = await run(args, recall(extra?._meta?.["openai/session"]));
         console.log(`${new Date().toISOString()} ${name} ${Math.round(performance.now() - started)}ms${out.isError ? " refused" : ""}`);
         return out;
       } catch (error) {
@@ -117,23 +119,45 @@ function createNespresso(origin: string) {
     description: `Use this when the user wants to find homes in ${COUNTY} by any mix of place, size, value, age or features. Checks all ${HOMES_TOTAL.toLocaleString("en-US")} homes, for sale or not, and returns how many are left after each criterion plus a few to show. Always call show_homes afterwards.`,
     inputSchema: {
       criteria: Criteria,
-      purpose: z.enum(["sample", "finalists"]).describe("sample: a few homes that differ, to learn the user's taste. finalists: the best matches, to research."),
-      liked_ids: z.array(HomeId).max(20).optional().describe("Homes the user liked. Finalists are ranked by similarity to them."),
-      exclude_ids: z.array(HomeId).max(100).optional().describe("Homes already shown or passed on"),
+      purpose: z.enum(["sample", "list"]).describe("sample: 4 homes that differ, never ones already seen, to learn the user's taste. list: the full list, liked homes first, then the closest matches to them."),
+      size: z.number().int().min(5).max(25).optional().describe("list only: how many homes. Default 20."),
+      more: z.boolean().optional().describe("list only: true = the next homes after a list already shown"),
+      liked_ids: z.array(HomeId).max(60).optional().describe("Every home the user has liked so far"),
+      passed_ids: z.array(HomeId).max(100).optional().describe("Every home the user has passed on so far"),
+      exclude_ids: z.array(HomeId).max(200).optional().describe("Any other homes already shown"),
     },
-  }, ({ criteria, purpose, liked_ids, exclude_ids }) => {
-    const sample = purpose === "sample";
-    const { funnel, matches, unknown, homes } = search(criteria, sample ? 4 : 6, { exclude: exclude_ids, liked: sample ? undefined : getHomes(liked_ids ?? []) });
-    homes.forEach((h) => void aerial(h));
-    const next = !homes.length
-      ? "Nothing matches. Call explain_limits with the same criteria and offer the user the change that opens up the most homes."
-      : sample
-        ? `Now call show_homes with stage "sample", these ids and the same criteria. Tell the user how you read their wishes and that ${matches.toLocaleString("en-US")} homes fit.${matches > 5000 || matches < 15 ? " You may also call explain_limits to suggest a useful change." : ""}`
-        : `Now search the web: once for current listings that fit, then for up to 4 of these homes by address (for sale now? past listings? the wishes records can't answer?). Then call show_homes with stage "results". ${Math.max(0, matches - homes.length).toLocaleString("en-US")} more homes fit if the user wants to go wider.`;
+  }, ({ criteria, purpose, size = 20, more, liked_ids, passed_ids, exclude_ids = [] }, memory) => {
+    react(memory, liked_ids, passed_ids);
+    const liked = getHomes([...memory.liked]);
+    let found, homes: Home[], next: string;
+    if (purpose === "sample") {
+      found = search(criteria, 4, { exclude: [...new Set([...memory.shown, ...exclude_ids])] });
+      homes = found.homes;
+      memory.list = [];
+      next = homes.length
+        ? `Now call show_homes with stage "sample", these ids and the same criteria. Tell the user how you read their wishes and that ${found.matches.toLocaleString("en-US")} homes fit.${found.matches > 5000 || found.matches < 15 ? " You may also call explain_limits to suggest a useful change." : ""}`
+        : found.matches
+          ? 'The user has seen every home that fits. Offer to make the list from these with purpose "list", or call explain_limits to open the search up.'
+          : "Nothing matches. Call explain_limits with the same criteria and offer the user the change that opens up the most homes.";
+    } else {
+      // liked homes belong on the list even if a later rule would drop them, unless the search has moved somewhere else
+      const near = criteria.near, reach = 2 * (criteria.radius_miles ?? DEFAULT_MILES);
+      const same = (h: Home) => (!near || milesBetween(h, near) <= reach) && (!criteria.area || [h.chicago_neighborhood, h.city, h.zip].some((x) => x?.toLowerCase() === criteria.area.trim().toLowerCase()));
+      const keep = more ? [] : liked.filter(same).slice(0, size);
+      const exclude = new Set([...memory.passed, ...keep.map((h) => h.id), ...exclude_ids, ...(more ? [...memory.listed, ...memory.liked] : [])]);
+      found = search(criteria, Math.max(1, size - keep.length), { exclude: [...exclude], liked, ranked: true });
+      homes = [...keep, ...found.homes].slice(0, size);
+      memory.list = homes.map((h) => h.id);
+      memory.list.forEach((id) => memory.listed.add(id));
+      next = homes.length
+        ? 'Now search the web: once for current listings that fit, then for up to 4 of these homes by address, starting from the top (for sale now? past listings? the wishes records can\'t answer?). Then call show_homes with stage "results". Tell the user you are doing this, since it takes a moment.'
+        : "There are no more homes that fit. Call explain_limits and offer the change that opens up the most homes.";
+    }
+    if (!googleOn && purpose === "sample") homes.forEach((h) => void aerial(h));
     return reply({
-      homes_left_after_each_step: funnel, matches,
-      set_aside_as_unknown: unknown, unknown_note: unknown ? "These homes might fit, but a record needed to tell is blank." : undefined,
-      homes: homes.map((h) => brief(h, criteria.near)),
+      homes_left_after_each_step: found.funnel, matches: found.matches,
+      set_aside_as_unknown: found.unknown, unknown_note: found.unknown ? "These homes might fit, but a record needed to tell is blank." : undefined,
+      homes: homes.map((h) => ({ ...brief(h, criteria.near), ...(memory.liked.has(h.id) ? { liked: true } : {}) })),
     }, next);
   });
 
@@ -145,10 +169,11 @@ function createNespresso(origin: string) {
 
   tool("show_homes", {
     title: "Show homes",
-    description: 'Use this after search_homes to show homes to the user as cards. stage "sample" shows like / pass cards; stage "results" shows the researched list on a map, homes for sale first. Don\'t call it twice in one turn.',
+    description: 'Use this after search_homes to show homes to the user as cards. stage "sample" shows like / pass cards; stage "results" shows the list on a map, homes for sale first. Don\'t call it twice in one turn.',
     inputSchema: {
       stage: z.enum(["sample", "results"]),
-      home_ids: z.array(HomeId).min(1).max(12).describe("sample: 3 to 5. results: every home worth showing, best first."),
+      home_ids: z.array(HomeId).min(1).max(25).describe("sample: the ids from search_homes. results: the homes you researched or found for sale, best first. The rest of the current list is added for you."),
+      only_these: z.boolean().optional().describe("results only: true = show just home_ids, not the rest of the list"),
       criteria: Criteria.describe("The same criteria used in search_homes, so each card can show how the home measures up"),
       reading: z.string().max(300).optional().describe("One short sentence on how you read the user's vague wishes"),
       findings: z.array(z.object({
@@ -163,13 +188,19 @@ function createNespresso(origin: string) {
         status: z.enum(["for_sale", "pending", "recently_sold", "not_listed"]),
         price: z.number().optional(),
         source_url: z.string().optional().describe("The listing page. Required for for_sale and pending."),
-      })).max(12).optional().describe("results only: listing status you confirmed on the web"),
+      })).max(25).optional().describe("results only: listing status you confirmed on the web"),
     },
     _meta: { ui: { resourceUri: WIDGET }, "openai/outputTemplate": WIDGET, "openai/toolInvocation/invoking": "Laying out homes", "openai/toolInvocation/invoked": "Homes ready" },
-  }, ({ stage, home_ids, criteria, reading, findings = [], listings = [] }) => {
-    const homes = getHomes(home_ids);
+  }, ({ stage, home_ids, only_these, criteria, reading, findings = [], listings = [] }, memory) => {
+    const sample = stage === "sample";
+    let homes = getHomes(sample || only_these ? home_ids : [...home_ids, ...memory.list]);
     if (!homes.length) return problem("None of those ids are in the records. Use ids from search_homes or find_place.");
-    homes.forEach((h) => void aerial(h));
+    if (sample) {
+      homes = homes.filter((h) => !memory.liked.has(h.id) && !memory.passed.has(h.id));
+      if (!homes.length) return problem('The user has already reacted to all of these. Call search_homes again with purpose "sample" for new ones.');
+      homes.forEach((h) => memory.shown.add(h.id));
+      if (!googleOn) homes.forEach((h) => void aerial(h));
+    }
     const rank: Record<string, number> = { for_sale: 0, pending: 1 };
     const cards = homes.map((h) => {
       const l = listings.find((x: any) => x.home_id === h.id), link = httpUrl(l?.source_url);
@@ -178,7 +209,7 @@ function createNespresso(origin: string) {
       return {
         ...brief(h, criteria.near),
         latitude: h.latitude, longitude: h.longitude,
-        listing,
+        listing, liked: memory.liked.has(h.id),
         checks: [
           ...checks(criteria, h),
           ...findings.filter((f: any) => f.home_id === h.id).map((f: any) => {
@@ -191,24 +222,31 @@ function createNespresso(origin: string) {
     if (stage === "results") cards.sort((a, b) => (rank[a.listing?.status ?? ""] ?? 2) - (rank[b.listing?.status ?? ""] ?? 2));
     const { funnel, matches } = count(criteria);
     return reply(
-      { stage, reading, matches, funnel, center: criteria.near ?? null, homes: cards },
+      { stage, reading, matches, funnel, center: criteria.near ?? null, liked_so_far: memory.liked.size, homes: cards },
       stage === "sample"
-        ? "The user can like or pass on each card. Also list the homes in your reply as a short numbered list (address, one telling fact), in case the cards don't load, and ask which feel right. Then stop and wait. Their answer goes to learn_from_reactions."
-        : "Summarize in two or three sentences: the strongest home and why, and what stayed unknown. Say anything marked no. Offer to go wider with search_homes, passing the ids already shown as exclude_ids.",
+        ? "The user can like or pass on each card. Also list the homes in your reply as a short numbered list (address, one telling fact), in case the cards don't load, and ask which feel right. Then stop and wait. Their answer goes to learn_from_reactions, unless they ask for the list."
+        : "Summarize in two or three sentences: the strongest home and why, and what stayed unknown. Say anything marked no. Offer to research more homes on this list, or to find more with search_homes purpose list and more true.",
     );
   });
 
   tool("learn_from_reactions", {
     title: "Learn from likes and passes",
-    description: "Use this when the user has liked or passed on homes, by tapping cards or in words. Finds what separates the two groups and suggests a change to the criteria.",
-    inputSchema: { criteria: Criteria, liked_ids: z.array(HomeId).max(20), passed_ids: z.array(HomeId).max(40), reasons: z.string().max(500).optional().describe("Anything the user said about why") },
-  }, ({ criteria, liked_ids, passed_ids, reasons }) => {
-    const liked = getHomes(liked_ids), passed = getHomes(passed_ids);
-    const found = pattern(criteria, liked, passed);
-    const facts = { liked: liked.map((h) => brief(h, criteria.near)), passed: passed.map((h) => brief(h, criteria.near)), reasons };
-    if (!liked.length) return reply({ ...facts, suggestion: null }, "Nothing was liked. Ask one question about what felt off, then search again with different criteria and purpose sample, excluding these homes.");
-    if (found) return reply({ ...facts, suggestion: found }, `Tell the user what you noticed and ask whether to make it a must (${found.homes_left.toLocaleString("en-US")} homes would be left). It is a guess from a few homes, so their stated reasons win. Then stop and wait. Once they answer, call search_homes with purpose "finalists" and liked_ids.`);
-    return reply({ ...facts, suggestion: null }, `No single fact separates them. ${reasons ? "Go by the user's reasons." : "Ask one short question about what they liked, then stop and wait."} Then call search_homes with purpose "finalists" and liked_ids.`);
+    description: "Use this when the user has liked or passed on homes, by tapping cards or in words, and hasn't asked for the list yet. Finds what separates likes from passes, suggests a change to the criteria, and says when to offer the list. If the user asks for the list, skip this and call search_homes with purpose list.",
+    inputSchema: { criteria: Criteria, liked_ids: z.array(HomeId).max(60), passed_ids: z.array(HomeId).max(100), reasons: z.string().max(500).optional().describe("Anything the user said about why") },
+  }, ({ criteria, liked_ids, passed_ids, reasons }, memory) => {
+    react(memory, liked_ids, passed_ids);
+    memory.rounds++;
+    // judge on every reaction in this conversation, not only the latest round
+    const liked = getHomes([...memory.liked]), passed = getHomes([...memory.passed]);
+    const suggestion = pattern(criteria, liked, passed);
+    const facts = { liked: liked.map((h) => brief(h, criteria.near)), passed: passed.map((h) => brief(h, criteria.near)), reasons, suggestion };
+    if (!liked.length) return reply(facts, "Nothing has been liked yet. Ask one question about what felt off, then search again with changed criteria and purpose sample.");
+    const size = Math.min(20, suggestion?.homes_left ?? count(criteria).matches);
+    const offer = `"If you feel calibrated, I can find you a list of ${size} homes."`;
+    const ready = liked.length >= 2 || memory.rounds >= 2;
+    return reply({ ...facts, ready_for_list: ready },
+      `${suggestion ? `Tell the user what you noticed and ask whether to make it a must (${suggestion.homes_left.toLocaleString("en-US")} homes would be left). It is a guess from a few homes, so their stated reasons win. ` : reasons ? "Go by the user's reasons. " : "Say in one line what the liked homes have in common. "}` +
+      `Then ${ready ? `recommend moving on: ${offer} Another round of cards is the alternative` : `offer both: another round of cards, or ${offer}`}. Mention that their likes go on the list. Stop and wait. Another round: search_homes purpose "sample". The list: search_homes purpose "list".`);
   });
 
   return server;
@@ -232,6 +270,13 @@ createServer(async (req, res) => {
     return void (image ? res.writeHead(200, { "content-type": "image/jpeg", "cache-control": "public, max-age=604800" }).end(image) : res.writeHead(404).end());
   }
 
+  const view = path.match(/^\/street\/(\d{14})\.jpg$/);
+  if (req.method === "GET" && (view || path === "/map.png")) {
+    const [home] = view ? getHomes([view[1]]) : [];
+    const got = view ? home && (await street(home)) : await googleMap(new URL(req.url!, "http://x").searchParams);
+    return void (got ? res.writeHead(200, { "content-type": got.type, "cache-control": "no-store" }).end(got.image) : res.writeHead(404).end());
+  }
+
   if (path === "/mcp" && ["POST", "GET", "DELETE"].includes(req.method ?? "")) {
     const server = createNespresso(origin);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
@@ -246,4 +291,4 @@ createServer(async (req, res) => {
     return;
   }
   res.writeHead(404).end("Not found");
-}).listen(port, "127.0.0.1", () => console.log(`Nespresso MCP server on http://localhost:${port}/mcp, ${HOMES_TOTAL.toLocaleString("en-US")} homes`));
+}).listen(port, "127.0.0.1", () => console.log(`Nespresso MCP server on http://localhost:${port}/mcp, ${HOMES_TOTAL.toLocaleString("en-US")} homes, ${googleOn ? "Street View" : "aerial"} photos`));

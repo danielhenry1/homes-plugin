@@ -11,9 +11,9 @@ createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://x"), stage = url.searchParams.get("stage") ?? "sample", theme = url.searchParams.get("theme") ?? "light";
   const client = new Client({ name: "preview", version: "1.0.0" });
   await client.connect(new StreamableHTTPClientTransport(new URL(api)));
-  const html = ((await client.readResource({ uri: "ui://nespresso/homes-v1.html" })).contents[0] as any).text;
+  const html = ((await client.readResource({ uri: "ui://nespresso/homes-v2.html" })).contents[0] as any).text;
   if (url.pathname === "/card") { res.writeHead(200, { "content-type": "text/html" }).end(html); return client.close(); }
-  const found = (await client.callTool({ name: "search_homes", arguments: { criteria, purpose: stage === "sample" ? "sample" : "finalists" } })) as any;
+  const found = (await client.callTool({ name: "search_homes", arguments: { criteria, purpose: stage === "sample" ? "sample" : "list" } })) as any;
   const ids = found.structuredContent.homes.map((h: any) => h.id);
   const result = await client.callTool({ name: "show_homes", arguments: {
     stage, home_ids: ids, criteria, reading: "I read \"somewhere for a kiln\" as a garage and an unfinished basement.",

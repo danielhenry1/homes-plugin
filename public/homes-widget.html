@@ -52,12 +52,14 @@
   .picked { list-style:none; margin:12px 0; padding:0; } .picked li { display:flex; gap:10px; padding:5px 0; align-items:baseline; } .picked b { width:44px; flex:none; font-size:13px; }
   .map { position:relative; height:240px; border-radius:16px; overflow:hidden; background:var(--tint); margin-bottom:12px; border:1px solid var(--line); }
   .map img { position:absolute; width:256px; height:256px; filter:saturate(.7); } :root[data-theme="dark"] .map img { filter:invert(1) hue-rotate(180deg) saturate(.5) brightness(.85); }
+  .map img.whole { inset:0; width:100%; height:100%; } :root[data-theme="dark"] .map img.whole, .map img.whole { filter:none; }
   .dot { position:absolute; width:30px; height:30px; min-height:0; margin:-15px; padding:0; border-radius:50%; background:var(--brand); color:var(--on-brand); border:2px solid var(--bg); font-weight:700; font-size:13px; z-index:1; }
   .dot::after { content:""; position:absolute; inset:-9px; } .dot.sel { z-index:3; transform:scale(1.25); }
   .here { position:absolute; width:14px; height:14px; margin:-7px; border-radius:50%; background:#1b66c9; border:2px solid #fff; }
   details.row { border:1px solid var(--line); border-radius:14px; margin-bottom:8px; background:var(--bg); overflow:hidden; }
   .row summary { list-style:none; cursor:pointer; display:grid; grid-template-columns:28px 1fr auto; gap:0 10px; padding:12px 14px; align-items:start; }
   .row summary::-webkit-details-marker { display:none; }
+  .liked { margin-left:8px; font-size:12px; font-weight:600; color:var(--yes); white-space:nowrap; }
   .row .nr { width:26px; height:26px; border-radius:50%; background:var(--tint); display:grid; place-items:center; font-weight:700; font-size:13px; }
   .row .worth { text-align:right; } .sale { color:var(--yes); font-weight:650; }
   .row .body { padding-top:12px; }
@@ -69,7 +71,7 @@
 <body>
 <main id="app" aria-live="polite"><p class="soft">Finding homes</p></main>
 <script type="module">
-const ORIGIN = "__ORIGIN__";
+const ORIGIN = "__ORIGIN__", STREET = "__PHOTOS__" === "street";
 const app = document.querySelector("#app");
 const el = (tag, props = {}, ...kids) => {
   const n = document.createElement(tag);
@@ -137,13 +139,13 @@ const summary = (h) => {
   return !no && !un ? `Meets all ${h.checks.length} of your criteria` : `Meets ${h.checks.length - no - un} of ${h.checks.length}${un ? `, ${un} unknown` : ""}`;
 };
 const photo = (h) => {
-  const wait = el("div", { class: "wait" }, "Fetching the view from above");
-  const img = el("img", { alt: `Aerial view of ${h.address}`, draggable: "false" });
-  img.onload = () => { img.classList.add("on"); wait.replaceWith(pin); };
-  img.onerror = () => { wait.textContent = "No aerial photo for this home"; img.remove(); };
-  img.src = `${ORIGIN}/aerial/${h.id}.jpg`;
+  const wait = el("div", { class: "wait" }, STREET ? "Fetching the street view" : "Fetching the view from above");
+  const img = el("img", { alt: `${STREET ? "Street" : "Aerial"} view of ${h.address}`, draggable: "false" });
+  img.onload = () => { img.classList.add("on"); STREET ? wait.remove() : wait.replaceWith(pin); };
+  img.onerror = () => { wait.textContent = STREET ? "No street photo for this home" : "No aerial photo for this home"; img.remove(); };
+  img.src = `${ORIGIN}/${STREET ? "street" : "aerial"}/${h.id}.jpg`;
   const pin = el("i", { class: "pin" });
-  return el("div", { class: "photo" }, img, wait, el("span", { class: "credit" }, "Photo: USGS"));
+  return el("div", { class: "photo" }, img, wait, !STREET && el("span", { class: "credit" }, "Photo: USGS"));
 };
 
 // ---- like / pass deck ----
@@ -203,14 +205,22 @@ function deck(data) {
     const by = (v) => data.homes.filter((h) => picks.get(h.id) === v), liked = by("like"), passed = by("pass");
     const chosen = new Set(why.get("all") ?? []);
     const problem = el("p", { class: "no", role: "alert" });
-    const send = el("button", { type: "button", class: "solid", disabled: sent, onclick: async () => {
-      send.disabled = true; send.textContent = "Sending"; problem.textContent = "";
-      const list = (hs) => hs.map((h) => `${h.address} (${h.id})`).join("; ") || "none";
-      try {
-        await say(`I liked: ${list(liked)}. I passed on: ${list(passed)}.${chosen.size ? ` What put me off: ${[...chosen].join(", ").toLowerCase()}.` : ""} What do you notice?`);
-        sent = true; send.textContent = "Sent"; save();
-      } catch { send.disabled = false; send.textContent = "Use these to refine"; problem.textContent = "That didn't send. Try again, or type your picks in the chat."; }
-    } }, sent ? "Sent" : "Use these to refine");
+    const total = liked.length + (data.liked_so_far ?? 0), ready = total >= 2, size = Math.min(20, data.matches);
+    const buttons = [];
+    const go = (label, ending) => {
+      const b = el("button", { type: "button", disabled: sent, onclick: async () => {
+        buttons.forEach((x) => (x.disabled = true)); b.textContent = "Sending"; problem.textContent = "";
+        const list = (hs) => hs.map((h) => `${h.address} (${h.id})`).join("; ") || "none";
+        try {
+          await say(`I liked: ${list(liked)}. I passed on: ${list(passed)}.${chosen.size ? ` What put me off: ${[...chosen].join(", ").toLowerCase()}.` : ""} ${ending}`);
+          sent = true; b.textContent = "Sent"; save(); app.querySelector(".again")?.remove();
+        } catch { buttons.forEach((x) => (x.disabled = false)); b.textContent = label; problem.textContent = "That didn't send. Try again, or type your picks in the chat."; }
+      } }, label);
+      buttons.push(b); return b;
+    };
+    const refine = go("Keep refining", "What do you notice?");
+    const toList = total ? go(`Find my list of ${size}`, `I feel calibrated. Find me my list of ${size} homes.`) : null;
+    (ready ? toList : refine).classList.add("solid");
     app.replaceChildren(el("section", { class: "panel" },
       el("h2", {}, liked.length ? `You liked ${liked.length} of ${data.homes.length}` : "None of these, then"),
       el("ul", { class: "picked" }, data.homes.map((h) => el("li", {}, el("b", { class: picks.get(h.id) === "like" ? "yes" : "no" }, picks.get(h.id) === "like" ? "Like" : "Pass"), el("span", {}, h.address, el("span", { class: "soft" }, `, ${h.area}`))))),
@@ -218,15 +228,17 @@ function deck(data) {
       passed.length ? el("div", { class: "chips" }, REASONS.map((r) => el("button", { type: "button", "aria-pressed": String(chosen.has(r)), onclick: (e) => {
         chosen.has(r) ? chosen.delete(r) : chosen.add(r); why.set("all", [...chosen]); e.currentTarget.setAttribute("aria-pressed", String(chosen.has(r))); save();
       } }, r))) : null,
-      el("div", { class: "actions" }, el("button", { type: "button", onclick: () => { at = 0; sent = false; picks.clear(); why.clear(); draw(); } }, "Start over"), send), problem));
-    if (focusNext) send.focus({ preventScroll: true });
+      ready ? el("p", { class: "soft" }, "Feeling calibrated? Your likes go on the list.") : null,
+      el("div", { class: "actions", style: toList ? {} : { gridTemplateColumns: "1fr" } }, refine, toList), problem,
+      sent ? null : el("button", { type: "button", class: "again", style: { border: 0, padding: "8px 0" }, onclick: () => { at = 0; picks.clear(); why.clear(); draw(); } }, "Go through these again")));
+    if (focusNext) (ready ? toList : refine).focus({ preventScroll: true });
   };
   draw();
 }
 
 // ---- results: map and list ----
 function map(homes, center, pick) {
-  const box = el("div", { class: "map" });
+  const box = el("div", { class: "map", style: STREET ? { maxWidth: "640px", marginInline: "auto" } : {} });
   const place = () => {
     const W = box.clientWidth, H = box.clientHeight; if (!W) return;
     const all = [...homes, ...(center ? [center] : [])];
@@ -235,7 +247,10 @@ function map(homes, center, pick) {
     for (; z > 8; z--) { const [a, b] = span(X, "longitude", z), [c, d] = span(Y, "latitude", z); if (b - a <= W - 70 && d - c <= H - 70) break; }
     const [a, b] = span(X, "longitude", z), [c, d] = span(Y, "latitude", z), left = (a + b - W) / 2, top = (c + d - H) / 2;
     const kids = [];
-    for (let x = Math.floor(left / 256); x * 256 < left + W; x++) for (let y = Math.floor(top / 256); y * 256 < top + H; y++)
+    if (STREET) {
+      const n = 256 * 2 ** z, lon = ((left + W / 2) / n) * 360 - 180, lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (top + H / 2)) / n))) * 180) / Math.PI;
+      kids.push(el("img", { class: "whole", alt: "", src: `${ORIGIN}/map.png?${new URLSearchParams({ lat: lat.toFixed(5), lon: lon.toFixed(5), z, w: W, h: H })}` }));
+    } else for (let x = Math.floor(left / 256); x * 256 < left + W; x++) for (let y = Math.floor(top / 256); y * 256 < top + H; y++)
       kids.push(el("img", { alt: "", src: `https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/${z}/${y}/${x}`, style: { left: `${x * 256 - left}px`, top: `${y * 256 - top}px` }, onerror: (e) => e.target.remove() }));
     if (center) kids.push(el("i", { class: "here", title: center.label, style: { left: `${X(center.longitude, z) - left}px`, top: `${Y(center.latitude, z) - top}px` } }));
     // nudge neighbors apart so every number can be read and tapped
@@ -245,7 +260,7 @@ function map(homes, center, pick) {
       if (d < 32) { const m = (32 - d) / 2 / d; at[i][0] += dx * m; at[i][1] += dy * m; at[j][0] -= dx * m; at[j][1] -= dy * m; }
     }
     homes.forEach((h, i) => kids.push(el("button", { type: "button", class: "dot", "data-i": i, "aria-label": `${i + 1}, ${h.address}`, onclick: () => pick(i), style: { left: `${at[i][0]}px`, top: `${at[i][1]}px` } }, String(i + 1))));
-    kids.push(el("span", { class: "credit" }, "Map: USGS"));
+    if (!STREET) kids.push(el("span", { class: "credit" }, "Map: USGS"));
     box.replaceChildren(...kids);
   };
   new ResizeObserver(place).observe(box);
@@ -254,7 +269,9 @@ function map(homes, center, pick) {
 const STATUS = { for_sale: "For sale", pending: "Sale pending", recently_sold: "Recently sold", not_listed: "No listing found" };
 function results(data) {
   const rows = [];
-  const pick = (i) => { rows.forEach((r, j) => (r.open = j === i)); rows[i].scrollIntoView({ block: "nearest", behavior: "smooth" }); };
+  const more = data.homes.length > 10 && el("button", { type: "button", style: { width: "100%", marginBottom: "8px" }, onclick: () => showAll() }, `Show all ${data.homes.length}`);
+  const showAll = () => { rows.forEach((r) => (r.hidden = false)); if (more) more.remove(); };
+  const pick = (i) => { if (rows[i].hidden) showAll(); rows.forEach((r, j) => (r.open = j === i)); rows[i].scrollIntoView({ block: "nearest", behavior: "smooth" }); };
   const theMap = map(data.homes, data.center, pick);
   data.homes.forEach((h, i) => {
     const l = h.listing;
@@ -268,14 +285,15 @@ function results(data) {
           outside("Street View", `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${h.latitude},${h.longitude}`))));
       theMap.querySelector(`[data-i="${i}"]`)?.classList.toggle("sel", row.open);
     } }, el("summary", {}, el("span", { class: "nr" }, String(i + 1)),
-      el("span", {}, el("strong", {}, h.address), el("br"), el("span", { class: "soft small" }, `${h.area}. ${summary(h)}`)),
+      el("span", {}, el("strong", {}, h.address), h.liked && el("span", { class: "liked" }, "You liked this"), el("br"), el("span", { class: "soft small" }, `${h.area}. ${summary(h)}`)),
       el("span", { class: "worth" }, l && el("span", { class: l.status === "for_sale" ? "sale" : "soft small" }, STATUS[l.status] + (l.price ? ` ${usd(l.price)}` : "")), l && el("br"), el("span", { class: l?.status === "for_sale" ? "soft small" : "" }, worth(h)))), body);
     rows.push(row);
   });
+  if (more) rows.slice(8).forEach((r) => (r.hidden = true));
   app.replaceChildren(
     el("div", { class: "head" }, el("h2", {}, `${data.homes.length} home${data.homes.length === 1 ? "" : "s"} worth a look`), el("span", { class: "soft small" }, `of ${num(data.matches)} that fit`)),
-    theMap, ...rows,
-    ...(data.matches > data.homes.length ? [(() => { const b = el("button", { type: "button", style: { width: "100%" }, onclick: async () => { b.disabled = true; try { await say("These look right. Go wider and check more homes like them."); b.textContent = "Asked for more"; } catch { b.disabled = false; b.textContent = "That didn't send. Try again"; } } }, "Check more like these"); return b; })()] : []),
+    theMap, ...rows, ...(more ? [more] : []),
+    ...(data.matches > data.homes.length ? [(() => { const b = el("button", { type: "button", style: { width: "100%" }, onclick: async () => { b.disabled = true; try { await say("These look right. Find more homes like them."); b.textContent = "Asked for more"; } catch { b.disabled = false; b.textContent = "That didn't send. Try again"; } } }, "Find more like these"); return b; })()] : []),
     el("p", { class: "soft small", style: { margin: "10px 2px" } }, "Estimates are rough and typically 10 to 17% off. County records are from 2025, so recent work may be missing."));
 }
 
