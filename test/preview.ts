@@ -18,7 +18,7 @@ createServer(async (req, res) => {
   const found = (await client.callTool({ name: "search_homes", arguments: { criteria, wishes, user_asked_for_matches: true, purpose: stage === "sample" ? "sample" : "list" } })) as any;
   const ids = found.structuredContent.homes.map((h: any) => h.id);
   const result = await client.callTool({ name: "show_homes", arguments: {
-    stage, home_ids: stage === "sample" ? ids.slice(0, 4) : ids, criteria, wishes, reading: "I read \"somewhere for a kiln\" as a garage and an unfinished basement.",
+    stage, home_ids: stage === "sample" ? ids.slice(0, 4) : ids, criteria, wishes, reading: stage === "sample" ? "I read \"somewhere for a kiln\" as a garage and an unfinished basement." : "2316 N Sawyer Ave stands out: it is for sale, and has a garage and an unfinished basement.",
     // made-up research, so the preview shows every kind of label
     ...(stage === "results" ? { findings: [{ home_id: ids[0], wish: "Good light", verdict: "yes", note: "Preview text, not a real finding", source_url: "https://example.com" }, { home_id: ids[1], wish: "Good light", verdict: "unclear", note: "Nothing found online" }],
       listings: [{ home_id: ids[2], status: "for_sale", price: 899000, source_url: "https://example.com" }] } : { findings: ids.slice(0, 4).map((id: string) => ({ home_id: id, wish: "Good light", verdict: "yes", note: "Preview text, not a real finding", source_url: "https://example.com" })) }),

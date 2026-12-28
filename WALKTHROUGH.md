@@ -55,6 +55,8 @@ The flow narrows in four steps, cheapest first:
 
 **It doesn't need a skill.** Skills weren't available on my free ChatGPT account, so the playbook lives in the server's instructions and in each tool's reply. I tested it on a free account, and nothing in it needs a paid feature.
 
+**The cards explain themselves.** ChatGPT always places cards above its reply. So the cards open with how the request was read, how many homes fit and what to do next, and the reply underneath stays short.
+
 **Maps and images are built in.** Nobody picks a home from a spreadsheet row. Cards show Google Street View, and results sit on a map you can move around and search again from.
 
 **Exhaustive for the search, human for the choice.** You can ask for **20 likely matches** to look through, or **export all maybes**: every home that still fits, minus the ones you passed on. You don't have to finish the cards first.

@@ -18,6 +18,7 @@
   p { margin:0; } .soft { color:var(--soft); } .small { font-size:13px; }
   a { color:var(--brand); }
   .head { display:flex; justify-content:space-between; gap:12px; align-items:baseline; margin-bottom:10px; }
+  .guide { display: grid; gap: 4px; margin: 0 0 10px; } .guide p { margin: 0; }
   .funnel { margin:0 0 12px; padding:0; list-style:none; }
   .funnel li { display:grid; grid-template-columns:1fr auto; gap:2px 12px; font-size:13px; padding:3px 0; }
   .funnel b { font-variant-numeric:tabular-nums; font-weight:600; }
@@ -165,6 +166,13 @@ const photo = (h) => {
   return el("div", { class: STREET ? "photo street" : "photo" }, img, wait, !STREET && el("span", { class: "credit" }, "Photo: USGS"));
 };
 
+// ChatGPT always puts the cards above its reply, so what the user needs to know first goes here.
+const guide = (data) => {
+  const n = data.homes.length, sure = data.homes.every((h) => h.checks.every((c) => c.meets === "yes")), online = data.wishes?.length > 0;
+  const fit = !data.homes[0].checks.length ? "" : sure ? `${n === 1 ? "This home meets" : `These ${n} meet`} everything you asked for${online ? ", with links to what was checked online" : ""}. ` : "Some details couldn't be confirmed, and are marked unknown. ";
+  return el("div", { class: "guide" }, data.reading && el("p", {}, data.reading), el("p", { class: "soft" }, `${fit}Like or pass on ${n === 1 ? "it" : "each one"}, and your picks shape what comes next.`));
+};
+
 // ---- like / pass deck ----
 const REASONS = ["Too small", "Too big", "Yard", "Location", "Age or style", "Value", "Bad photo"];
 function deck(data) {
@@ -212,7 +220,7 @@ function deck(data) {
     const like = el("button", { type: "button", class: "solid", onclick: () => choose("like") }, "Like");
     app.replaceChildren(
       el("div", { class: "head" }, el("h2", {}, "Are these about right?"), el("span", { class: "soft small" }, `${at + 1} of ${data.homes.length}`)),
-      ...(at === 0 ? [data.reading && el("p", { class: "soft", style: { marginBottom: "10px" } }, data.reading), steps].filter(Boolean) : []),
+      ...(at === 0 ? [guide(data), steps].filter(Boolean) : []),
       el("div", { class: "deck", style: { overflow: "hidden", borderRadius: "16px" } }, card),
       el("div", { class: "actions" }, el("button", { type: "button", onclick: () => choose("pass") }, "Pass"), like),
       ...(at > 0 ? [el("button", { type: "button", style: { border: 0, marginTop: "4px" }, onclick: () => { at--; picks.delete(data.homes[at].id); draw(); } }, "Back to the last one")] : []));
@@ -381,6 +389,7 @@ function results(data) {
   if (more) rows.slice(8).forEach((r) => (r.hidden = true));
   app.replaceChildren(
     el("div", { class: "head" }, el("h2", {}, `${data.homes.length} likely match${data.homes.length === 1 ? "" : "es"}`), el("span", { class: "soft small" }, `of ${num(data.matches)} that fit${data.wishes?.length ? " the records" : ""}`)),
+    data.reading ? el("div", { class: "guide" }, el("p", {}, data.reading)) : "",
     el("div", { class: "links", style: { margin: "0 0 10px" } }, exportButtons(data)[0]),
     theMap, sale ? el("p", { class: "soft small", style: { margin: "0 2px 8px" } }, el("span", { class: "tag sale" }, "For sale"), ` ${sale} of these ${sale === 1 ? "is" : "are"} listed for sale, in green on the map.`) : "", ...rows, ...(more ? [more] : []),
     el("div", { class: "links", style: { margin: "4px 0" } },
