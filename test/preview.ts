@@ -1,5 +1,5 @@
 // Shows the cards outside ChatGPT: a stand-in chat page that runs a real search and passes the result to the cards.
-// Run the server, then: npm run preview, and open http://localhost:8791/?stage=sample or ?stage=results (add &theme=dark)
+// Run the server, then: npm run preview, and open http://localhost:8791/?stage=sample or ?stage=results (add &theme=dark, or &loose so browser test tools can click inside the card)
 import { createServer } from "node:http";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -25,7 +25,7 @@ createServer(async (req, res) => {
   await client.close();
   res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><meta name="viewport" content="width=device-width"><title>Card preview</title>
 <style>:root{color-scheme:${theme === "dark" ? "dark" : "light"}}body{margin:0;padding:16px;font:14px system-ui;background:${theme === "dark" ? "#212121;color:#eee" : "#fff"}}iframe{display:block;width:100%;max-width:720px;margin:0 auto;border:0;height:300px}pre{max-width:720px;margin:12px auto;white-space:pre-wrap}</style>
-<iframe id="f" sandbox="allow-scripts" src="/card"></iframe><pre id="log"></pre>
+<iframe id="f" sandbox="allow-scripts${url.searchParams.has("loose") ? " allow-same-origin" : ""}" src="/card"></iframe><pre id="log"></pre>
 <script>const result=${JSON.stringify(result).replace(/</g, "\\u003c")};
 addEventListener("message",(e)=>{const m=e.data,f=document.getElementById("f"),send=(x)=>f.contentWindow.postMessage({jsonrpc:"2.0",...x},"*");
 if(m.method==="ui/initialize")send({id:m.id,result:{protocolVersion:m.params.protocolVersion,hostInfo:{name:"preview",version:"1"},hostCapabilities:{},hostContext:{theme:"${theme === "dark" ? "dark" : "light"}"}}});

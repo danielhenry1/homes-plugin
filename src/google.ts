@@ -5,14 +5,15 @@ import type { Home } from "./homes.ts";
 
 const key = process.env.GOOGLE_MAPS_API_KEY?.trim();
 export const googleOn = !!key;
-const DAILY_LIMIT = Number(process.env.GOOGLE_DAILY_LIMIT ?? 300); // guards against a surprise bill while the address is public
-let day = "", used = 0, warned = false;
+// Google gives 10,000 photos and 10,000 maps free each month, so 300 of each a day stays inside that and guards against a surprise bill.
+const DAILY_LIMIT = Number(process.env.GOOGLE_DAILY_LIMIT ?? 300);
+let day = "", used: Record<string, number> = {}, warned = false;
 
 async function get(path: string, params: Record<string, string>): Promise<{ type: string; image: Buffer } | null> {
   const today = new Date().toISOString().slice(0, 10);
-  if (today !== day) { day = today; used = 0; }
-  if (!key || used >= DAILY_LIMIT) return null;
-  used++;
+  if (today !== day) { day = today; used = {}; }
+  if (!key || (used[path] ?? 0) >= DAILY_LIMIT) return null;
+  used[path] = (used[path] ?? 0) + 1;
   try {
     const res = await fetch(`https://maps.googleapis.com/maps/api/${path}?${new URLSearchParams({ ...params, key })}`, { signal: AbortSignal.timeout(10000) });
     const type = res.headers.get("content-type") ?? "";

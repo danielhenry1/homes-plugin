@@ -24,12 +24,12 @@ const kiln = { near: { label: "Logan Square", latitude: 41.9231, longitude: -87.
 
 test("the workflow is in the first 512 characters of the server instructions", () => {
   const first = client.getInstructions()!.slice(0, 512);
-  for (const word of ["search_homes", "show_homes", "STOP", "learn_from_reactions", "list of 20", "results"]) assert.ok(first.includes(word), word);
+  for (const word of ["search_homes", "show_homes", "STOP", "learn_from_reactions", "20 likely matches", "results"]) assert.ok(first.includes(word), word);
 });
 
 test("every tool is read-only, so ChatGPT need not ask before each step", async () => {
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map((t) => t.name).sort(), ["explain_limits", "find_place", "learn_from_reactions", "search_homes", "show_homes"]);
+  assert.deepEqual(tools.map((t) => t.name).sort(), ["explain_limits", "export_maybes", "find_place", "learn_from_reactions", "search_homes", "show_homes"]);
   for (const t of tools) assert.equal(t.annotations?.readOnlyHint, true, t.name);
 });
 
@@ -82,7 +82,7 @@ test("a home never comes back while refining, even if ChatGPT forgets to say so,
     for (const id of ids) { assert.ok(!seen.has(id), `round ${round + 1} repeated ${id}`); seen.add(id); }
     await call("show_homes", { stage: "sample", home_ids: ids, criteria: kiln }, chat);
     const learned = await call("learn_from_reactions", { criteria: kiln, liked_ids: ids.slice(0, 1), passed_ids: ids.slice(1) }, chat);
-    assert.match(learned.data.next_step, /list of 20 homes/);
+    assert.match(learned.data.next_step, /20 likely matches/);
     assert.equal(learned.data.ready_for_list, round > 0);
     assert.equal(learned.data.liked.length, round + 1, "likes add up over rounds");
     liked.push(ids[0]); passed.push(...ids.slice(1));
@@ -122,6 +122,71 @@ test("lowest value on the block really is the lowest", async () => {
 test("blank records are set aside as unknown, not dropped silently", async () => {
   const s = await call("search_homes", { criteria: { area: "Loop", kind: "condo", min_bedrooms: 2 }, purpose: "sample" });
   assert.ok(s.data.set_aside_as_unknown > s.data.matches);
+  const l = await call("search_homes", { criteria: { area: "Logan Square", kind: "any", min_bedrooms: 3 }, purpose: "sample" });
+  assert.ok(l.data.set_aside_as_unknown < 10000, "homes elsewhere are not unknown, just elsewhere");
+});
+
+const corners = ["75th St & Racine Ave", "75th St & Halsted St", "83rd St & Halsted St", "83rd St & Racine Ave"];
+test("a neighborhood that isn't on file is never swapped for a similar one, and an outline finds it", async () => {
+  const f = await call("find_place", { query: "South Englewood" });
+  assert.equal(f.data.places.length, 0);
+  assert.match(f.data.next_step, /outline/);
+  const no = await call("search_homes", { criteria: { area: "South Englewood" }, purpose: "sample" });
+  assert.ok(no.isError && /outline/.test(no.content[0].text));
+  const s = await call("search_homes", { criteria: { outline: { label: "South Englewood", corners } }, purpose: "sample" });
+  assert.ok(s.data.matches > 500 && s.data.matches < 5000);
+  const ids = s.data.homes.map((h: any) => h.id), set = s.data.places_checked[0].set;
+  const shown = await call("show_homes", { stage: "sample", home_ids: ids, criteria: { outline: { label: "South Englewood", set } } });
+  for (const h of shown.data.homes) assert.ok(h.latitude > 41.74 && h.latitude < 41.76 && h.longitude > -87.656 && h.longitude < -87.642, h.address);
+  const again = await call("search_homes", { criteria: { outline: { label: "South Englewood", set } }, purpose: "sample" });
+  assert.equal(again.data.matches, s.data.matches, "the set id stands in for the corners");
+  assert.ok((await call("search_homes", { criteria: { outline: { label: "x", set: "pnope" } }, purpose: "sample" })).isError);
+});
+
+test("many places in one search: counts how many were checked and which couldn't be placed", async () => {
+  // homes on file, so this test needs no outside service
+  const spots = ["3150 W Schubert Ave, Chicago", "41.8527, -87.6320", "Dempster St & Chicago Ave, Evanston"];
+  const s = await call("search_homes", { criteria: { close_to: [{ label: "test spots", miles: 0.19, places: [...spots, "Nowhere in particular"] }] }, purpose: "sample" });
+  const one = s.data.places_checked[0];
+  assert.equal(one.checked, 3); assert.deepEqual(one.not_found, ["Nowhere in particular"]);
+  assert.match(s.data.homes_left_after_each_step[1].step, /one of 3 places checked/);
+  let sum = 0;
+  for (const place of spots) sum += (await call("search_homes", { criteria: { close_to: [{ label: "one", miles: 0.19, places: [place] }] }, purpose: "sample" })).data.matches;
+  assert.equal(s.data.matches, sum, "the same homes as three separate searches");
+  const db = new DatabaseSync(new URL("../data/build/homes.sqlite", import.meta.url).pathname, { readOnly: true });
+  const near = db.prepare("SELECT count(*) c FROM homes WHERE 69 * sqrt((latitude - 41.8527) * (latitude - 41.8527) + (longitude + 87.6320) * (longitude + 87.6320) * ?) <= 0.19").get(Math.cos((41.8527 * Math.PI) / 180) ** 2) as any;
+  assert.equal((await call("search_homes", { criteria: { close_to: [{ label: "one", miles: 0.19, places: ["41.8527, -87.6320"] }] }, purpose: "sample" })).data.matches, near.c);
+});
+
+test("sample cards come before the matches, unless the user asked to skip them", async () => {
+  const early = await call("search_homes", { criteria: kiln, purpose: "list" }, "skipper");
+  assert.equal(early.data.homes.length, 4); assert.match(early.data.next_step, /stage "sample"/);
+  assert.equal((await call("search_homes", { criteria: kiln, purpose: "list", user_asked_for_matches: true }, "skipper-2")).data.homes.length, 20);
+  assert.equal((await call("search_homes", { criteria: kiln, purpose: "list", liked_ids: [early.data.homes[0].id] }, "after-restart")).data.homes.length, 20);
+});
+
+test("listings match to homes in one call, and a for-sale tag sticks", async () => {
+  const m = await call("find_place", { addresses: ["3150 West Schubert Ave, Chicago, IL 60647", "600 N Dearborn St #601, Chicago, IL 60654", "1 Made Up Way, Chicago"] });
+  assert.deepEqual(m.data.found.map((h: any) => h.address), ["3150 W Schubert Ave", "600 N Dearborn St 601"]);
+  assert.equal(m.data.not_on_file.length, 1);
+  const id = m.data.found[0].id, show = (listings?: any) => call("show_homes", { stage: "results", home_ids: [id], criteria: {}, ...(listings ? { listings } : {}) }, "tags");
+  await show([{ home_id: id, status: "for_sale", price: 500000, source_url: "https://example.com/x" }]);
+  assert.equal((await show()).data.homes[0].listing.status, "for_sale");
+});
+
+test("export holds every maybe: likes first, passes left out", async () => {
+  const chat = "export", s = await call("search_homes", { criteria: kiln, purpose: "sample" }, chat), [a, b] = s.data.homes.map((h: any) => h.id);
+  const x = await call("export_maybes", { criteria: kiln, liked_ids: [a], passed_ids: [b] }, chat);
+  const res = await fetch(x.data.download_url), rows = (await res.text()).trim().split("\r\n");
+  assert.match(res.headers.get("content-disposition")!, /nespresso-maybes\.csv/);
+  assert.equal(rows.length - 1, x.data.matches - 1, "all matches but the one passed on");
+  assert.ok(rows[1].startsWith("Liked,") && rows[1].endsWith(a)); assert.ok(!rows.some((r) => r.endsWith(b)));
+  assert.equal((await fetch(x.data.download_url.replace(/.{6}\.csv$/, "000000.csv"))).status, 404);
+  const c = s.data.homes[2].id, later = await (await fetch(`${x.data.download_url}?passed=${c}`)).text();
+  assert.ok(!later.includes(c), "a pass made on the cards counts before it is sent to the chat");
+  const big = await call("export_maybes", { criteria: { kind: "house" } });
+  assert.match(big.data.next_step, /first 50,000/);
+  const t = performance.now(); assert.equal((await (await fetch(big.data.download_url)).text()).trim().split("\r\n").length, 50001); console.log(`  50,000-home export: ${Math.round(performance.now() - t)} ms`);
 });
 
 test("a bedroom search means single homes unless the user asks for buildings", async () => {
@@ -153,7 +218,7 @@ test("places: address, neighborhood, suburb, ZIP, outside the county", async () 
 test("odd input is refused or handled, never crashes", async () => {
   assert.ok((await call("search_homes", { criteria: { near: { label: "NYC", latitude: 40.7, longitude: -74 } }, purpose: "sample" })).isError);
   assert.ok((await call("show_homes", { stage: "sample", home_ids: ["00000000000000"], criteria: {} })).isError);
-  assert.equal((await call("search_homes", { criteria: { area: "x' OR 1=1 --" }, purpose: "sample" })).data.matches, 0);
+  assert.ok((await call("search_homes", { criteria: { area: "x' OR 1=1 --" }, purpose: "sample" })).isError);
   assert.equal((await call("search_homes", { criteria: { ...kiln, min_bedrooms: 23 }, purpose: "list" })).data.homes.length, 0);
 });
 

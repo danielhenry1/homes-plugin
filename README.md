@@ -18,14 +18,15 @@ In ChatGPT, open [Plugins](https://chatgpt.com/plugins), select the plus button,
 
 ## Turn on Street View
 
-Without a key, cards show blurry aerial photos. For street photos, create a Google Maps API key with only the **Street View Static API** and **Maps Static API** enabled, put it in `.env` (see `.env.example`), and restart. Google requires billing to be set up. The server stops at 300 Google images a day; change that with `GOOGLE_DAILY_LIMIT`.
+Without a key, cards show blurry aerial photos. For street photos, create a Google Maps API key with only the **Street View Static API** and **Maps Static API** enabled, put it in `.env` (see `.env.example`), and restart. Google requires billing to be set up. The server stops at 300 photos and 300 maps a day, inside Google's free 10,000 of each a month; change that with `GOOGLE_DAILY_LIMIT`.
 
 ## How it fits together
 
 | Piece | Job |
 |---|---|
-| `server.ts` | The five tools, and the instructions ChatGPT reads on connecting |
+| `server.ts` | The six tools, and the instructions ChatGPT reads on connecting |
 | `src/homes.ts` | Every question asked of the data |
+| `src/geo.ts` | Turns addresses, street corners and outlines into points on the ground |
 | `src/memory.ts` | Which homes each conversation has seen, liked and passed on |
 | `src/google.ts` | Street View and Google's map, when a key is set |
 | `src/aerial.ts` | Aerial photos from the USGS, kept after the first fetch |
@@ -34,14 +35,16 @@ Without a key, cards show blurry aerial photos. For street photos, create a Goog
 
 | Tool | What it does |
 |---|---|
-| `find_place` | Turns an address, neighborhood, suburb or ZIP code into a point |
-| `search_homes` | Applies the criteria, counts what's left at each step, picks a few homes |
+| `find_place` | Turns an address, street corner, neighborhood, suburb or ZIP code into a point, and matches a batch of listing addresses to homes |
+| `search_homes` | Applies the criteria, counts what's left at each step, picks a few homes. Can measure from up to 150 addresses at once, or search inside an outline |
 | `explain_limits` | Shows what loosening each criterion would open up |
 | `show_homes` | Shows like / pass cards, or the list on a map |
-| `learn_from_reactions` | Finds what separates likes from passes, suggests a rule, and offers the list |
+| `learn_from_reactions` | Finds what separates likes from passes, suggests a rule, and offers the likely matches |
+| `export_maybes` | Makes a spreadsheet of every home that still fits, minus passes |
 
 - **No skill needed.** The order of steps lives in the server's instructions and in each tool's result, so it works on accounts without skills.
 - **It remembers the conversation, not the person.** The server keeps the homes seen, liked and passed on under ChatGPT's anonymous conversation id, in memory only, so homes don't repeat and likes reach the list. A restart clears it.
+- **ChatGPT finds the places, the server measures.** For "near a McDonald's" or a neighborhood the records don't name, ChatGPT looks up addresses or boundary streets and sends them in one search. Results say how many places were checked. Addresses that aren't homes on file are looked up with the US Census Bureau's free service; only the address is sent.
 - **Claims need a source.** A web finding or for-sale label without a link is shown as unknown.
 
 ## Test it
