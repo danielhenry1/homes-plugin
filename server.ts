@@ -388,6 +388,13 @@ function* shortlistRows(cards: any[], memory: Memory): Generator<string> {
 const port = Number(process.env.PORT ?? 8787);
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, GET, DELETE, OPTIONS", "Access-Control-Allow-Headers": "content-type, mcp-session-id, mcp-protocol-version, last-event-id", "Access-Control-Expose-Headers": "Mcp-Session-Id" };
 
+// On a small host the first search reads the data off a slow disk, which took over 30 seconds. Do that before taking requests.
+if (process.env.HOST) {
+  const started = performance.now();
+  search({ area: "Logan Square", min_bedrooms: 3 }, 4); whatIf({ area: "Evanston", kind: "house", garage: true });
+  console.log(`warmed up in ${Math.round(performance.now() - started)}ms`);
+}
+
 createServer(async (req, res) => {
   const host = /^[a-z0-9.:-]+$/i.test(req.headers.host ?? "") ? req.headers.host! : `localhost:${port}`;
   const origin = process.env.PUBLIC_URL ?? `${/^(localhost|127\.)/.test(host) ? "http" : "https"}://${host}`;
