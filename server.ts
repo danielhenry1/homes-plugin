@@ -459,4 +459,6 @@ createServer(async (req, res) => {
     return;
   }
   res.writeHead(404).end("Not found");
-}).listen(port, "127.0.0.1", () => console.log(`Nespresso MCP server on http://localhost:${port}/mcp, ${HOMES_TOTAL.toLocaleString("en-US")} homes, ${googleOn ? "Street View" : "aerial"} photos`));
+}).listen(port, process.env.HOST ?? "127.0.0.1", () => console.log(`Nespresso MCP server on http://localhost:${port}/mcp, ${HOMES_TOTAL.toLocaleString("en-US")} homes, ${googleOn ? "Street View" : "aerial"} photos`));
+// hosts stop a server with this signal before replacing it
+process.on("SIGTERM", () => process.exit(0));

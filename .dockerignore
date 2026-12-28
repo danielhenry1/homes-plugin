@@ -1,0 +1,10 @@
+.git
+.env
+.env.*
+node_modules
+logs
+data/build
+*.csv
+*.log
+.DS_Store
+test

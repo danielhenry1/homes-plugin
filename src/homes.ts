@@ -5,7 +5,7 @@ import { geocoder, getSet, inside, noUnit, norm, saveSet, tidy, trim, type Place
 
 const file = process.env.HOMES_DB ?? fileURLToPath(new URL("../data/build/homes.sqlite", import.meta.url));
 const db = new DatabaseSync(file, { readOnly: true });
-db.exec("PRAGMA mmap_size = 1000000000; PRAGMA cache_size = -200000;");
+db.exec("PRAGMA mmap_size = 1000000000; PRAGMA cache_size = -50000; PRAGMA temp_store = FILE;");
 
 export type Point = { label: string; latitude: number; longitude: number };
 export type Criteria = {
@@ -105,7 +105,7 @@ function tableOf(set: string, miles: number | null): string {
     for (const s of spots) { const cos = Math.cos((s.latitude * Math.PI) / 180), dLon = dLat / cos; add.run(s.latitude - dLat, s.latitude + dLat, s.longitude - dLon, s.longitude + dLon, s.latitude, s.latitude, s.longitude, s.longitude, cos * cos, dLat * dLat); }
   } else if (spots.length) {
     const lat = spots.map((s) => s.latitude), lon = spots.map((s) => s.longitude), add = db.prepare(`INSERT INTO temp.${name} VALUES (?)`);
-    for (const h of db.prepare("SELECT rowid AS home, latitude, longitude FROM homes WHERE latitude BETWEEN ? AND ? AND longitude BETWEEN ? AND ?").all(Math.min(...lat), Math.max(...lat), Math.min(...lon), Math.max(...lon)) as any[])
+    for (const h of db.prepare("SELECT rowid AS home, latitude, longitude FROM homes WHERE latitude BETWEEN ? AND ? AND longitude BETWEEN ? AND ?").iterate(Math.min(...lat), Math.max(...lat), Math.min(...lon), Math.max(...lon)) as Iterable<any>)
       if (inside(spots, h.latitude, h.longitude)) add.run(h.home);
   }
   db.exec("COMMIT");

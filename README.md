@@ -49,6 +49,20 @@ Without a key, cards show blurry aerial photos. For street photos, create a Goog
 - **Criteria can't slip away.** ChatGPT resends them each round. If one goes missing, the server names it and holds the search until ChatGPT puts it back or sends the same call again to confirm.
 - **Claims need a source.** A web finding or for-sale label without a link is shown as unknown.
 
+## Host it
+
+`Dockerfile` builds everything a host needs, including the database, from what is in this repo. No large upload is needed. Set these on the host:
+
+| Variable | Value |
+|---|---|
+| `GOOGLE_MAPS_API_KEY` | The Google key, as a secret |
+| `PUBLIC_URL` | The public address, such as `https://homes.example.com`, with no slash at the end |
+| `PORT` | Most hosts set this. Otherwise 8080 |
+
+- **Size:** the database is about 780 MB on disk. Plan for 1 GB of memory and 3 GB of disk.
+- **One copy only.** Likes, passes, research and export links live in memory, so a second copy wouldn't see them, and a restart or sleep clears them.
+- **The address is open.** ChatGPT connects without a login, so anyone with the address can search and use up the day's photos. The Google key never leaves the server, but the server's own daily cap resets when it restarts. Set a daily quota of 300 on both APIs in [Google Cloud](https://console.cloud.google.com/google/maps-apis/quotas), which holds whatever happens to the server.
+
 ## Test it
 
 ```bash
