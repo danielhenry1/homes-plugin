@@ -7,7 +7,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { z } from "zod";
 import { aerial } from "./src/aerial.ts";
 import { googleOn, map as googleMap, street } from "./src/google.ts";
-import { confirmed, dropped, getExport, photoOnly, restore, note, standing, react, recall, saveExport, type Listing, type Memory } from "./src/memory.ts";
+import { confirmed, dropped, getExport, photoOnly, sameRequest, restore, note, standing, react, recall, saveExport, type Listing, type Memory } from "./src/memory.ts";
 import { checks, count, everyMatch, findAddress, findPlace, getHomes, HOMES_TOTAL, DEFAULT_MILES, inArea, milesBetween, pattern, search, settle, whatIf, type Criteria, type Home } from "./src/homes.ts";
 
 // Keep this address fixed, old name included. ChatGPT opens its own stored copy of the card, and pointing it at a new address can leave it with none.
@@ -27,7 +27,7 @@ const INSTRUCTIONS = `Camelot finds homes in ${COUNTY}, for sale or not. Steps, 
 
 Splitting a request: criteria is what the records can check. wishes is everything else the user asked for: a pool, being for sale, good light, a renovated kitchen. List every one, in a few words each. If criteria stand in for a vague wish, say so in one line ("room for a kiln" = garage and unfinished basement) and leave it out of wishes. Pass the full criteria and wishes every time, and every like and pass so far.
 
-Research (step 2): do it in the same turn, before any card. Look for homes that have the wish as well as checking the candidates: search for listings, past listings and permits that mention it in that area, match the addresses with find_place (addresses plus criteria shows which fit the records), then check the candidates. Aim for 4 confirmed homes and stop after about 5 web searches. Only report what a page says about that home, with its link. Never guess, and never count "probably". If nothing can be confirmed, say so and ask the user what to do. With no wishes, skip research and go straight to the cards.
+Research (step 2): do it in the same turn, before any card. Look for homes that have the wish as well as checking the candidates: search for listings, past listings and permits that mention it in that area, match the addresses with find_place (addresses plus criteria shows which fit the records), then check the candidates. Aim for 4 confirmed homes, and at least 3. Do about 5 web searches, then call show_homes with what you have, including every no and unclear. If fewer than 3 are confirmed it hands you more homes to check: do about 3 more searches and call it again. It stops asking after 3 tries. Don't pause to ask the user in between. Only report what a page says about that home, with its link. Never guess, and never count "probably". If nothing can be confirmed, say so and ask the user what to do. With no wishes, skip research and go straight to the cards.
 
 Places: be exact. A neighborhood, suburb or ZIP code on file goes in area. For one not on file, such as South Englewood, never use a bigger or similarly named area: look up its boundary streets and pass outline. "Near a McDonald's" or any other kind of place: look up as many street addresses in the search area as you can, up to 150, and pass them all in close_to in one search, not one search each. Say how many you checked and that there may be others.
 
@@ -38,6 +38,9 @@ All maybes: export_maybes gives a spreadsheet of every home that still fits, min
 Wording: "estimated value" is a rough calculation, never a price. Blank records mean unknown, not no.
 
 Outside ${COUNTY}: say it isn't covered and offer to search there. Don't filter or describe areas by who lives there (race, religion, family status and so on); use facts about the home and place. Don't help work out who lives in a home or whether it is empty.`;
+
+// One or two cards teach little, so research goes on until 3 homes are confirmed or it has had this many tries.
+const MIN_CARDS = 3, RESEARCH_ROUNDS = 3;
 
 const Criteria = z.object({
   near: z.object({ label: z.string().describe("Short name, e.g. Logan Square"), latitude: z.number().min(41).max(43), longitude: z.number().min(-89).max(-87) }).optional().describe("Point to search around. Use find_place for an address, neighborhood or suburb."),
@@ -192,6 +195,7 @@ function createCamelot(origin: string) {
     react(memory, liked_ids, passed_ids);
     const gone = dropped(memory, criteria, wishes);
     if (gone.length) return problem(`Nothing was searched yet, because this leaves out something from the last search: ${gone.join("; ")}. If the user didn't ask to drop it, send this again with it included. If they did, or this is a new search, send exactly the same call again and it will go through.`);
+    if (!sameRequest(memory, criteria, wishes)) { memory.short = 0; memory.offered.clear(); }
     memory.criteria = criteria; memory.wishes = wishes;
     // ChatGPT sometimes jumps to the list, so deal sample cards first unless the user has seen some or asked to skip them
     const early = purpose === "list" && remembers && !user_asked_for_matches && !memory.shown.size && !memory.liked.size && !memory.passed.size;
@@ -206,11 +210,12 @@ function createCamelot(origin: string) {
       const settledNo = wishes.length ? looked.filter((id) => wishes.every((w: string) => standing(memory, id, w).note !== "Not checked yet") || wishes.some((w: string) => standing(memory, id, w).verdict === "no")) : [];
       found = search(criteria, wishes.length ? 12 : 4, { exclude: [...new Set([...seen, ...settledNo, ...ready.map((h) => h.id)])] });
       homes = [...ready, ...found.homes];
+      if (wishes.length) homes.forEach((h) => memory.offered.add(h.id));
       memory.list = [];
       const opener = early ? "The user hasn't seen any cards yet, so these are for the sample cards, not the likely matches. " : "", many = found.matches.toLocaleString("en-US");
       next = homes.length
         ? wishes.length
-          ? `${opener}Don't show cards yet. ${many} homes fit the records, which can't check: ${wishes.join("; ")}. ${ready.length ? `The first ${ready.length} here are already confirmed. ` : ""}Tell the user you are researching this, then do it now, in this turn: search the web for homes in this area that have it, match those addresses with find_place (addresses and criteria), and check these candidates too. Then call show_homes stage "sample" with only the homes confirmed on every wish, a finding with a link for each wish${wishes.some((w: string) => /sale|market|listed/i.test(w)) ? ", and a listing entry for each home for sale" : ""}. Homes that aren't confirmed are left out.`
+          ? `${opener}Don't show cards yet. ${many} homes fit the records, which can't check: ${wishes.join("; ")}. ${ready.length ? `The first ${ready.length} here are already confirmed. ` : ""}Tell the user you are researching this, then do it now, in this turn: search the web for homes in this area that have it, match those addresses with find_place (addresses and criteria), and check these candidates too. Aim for at least 3 confirmed. Then call show_homes stage "sample" with every home you checked, a finding with a link for each wish${wishes.some((w: string) => /sale|market|listed/i.test(w)) ? ", and a listing entry for each home for sale" : ""}. Homes that aren't confirmed are left out.`
           : `${opener}Now call show_homes with stage "sample", these ids and the same criteria. Tell the user how you read their wishes and that ${many} homes fit.${found.matches > 5000 || found.matches < 15 ? " You may also call explain_limits to suggest a useful change." : ""}`
         : found.matches
           ? 'The user has seen every home that fits. Offer to make the likely matches from these with purpose "list", or call explain_limits to open the search up.'
@@ -265,7 +270,7 @@ function createCamelot(origin: string) {
       })).max(25).optional().describe("Listing status you confirmed on the web"),
     },
     _meta: { ui: { resourceUri: WIDGET }, "openai/outputTemplate": WIDGET, "openai/toolInvocation/invoking": "Laying out homes", "openai/toolInvocation/invoked": "Homes ready" },
-  }, ({ stage, home_ids, wishes, user_accepts_unconfirmed, only_these, criteria, reading, findings = [], listings = [] }, memory) => {
+  }, ({ stage, home_ids, wishes, user_accepts_unconfirmed, only_these, criteria, reading, findings = [], listings = [] }, memory, remembers) => {
     // the last search decides what every card has to meet
     criteria = restore(memory, criteria);
     if (wishes && !(memory.criteria && memory.wishes.length)) memory.wishes = wishes;
@@ -274,6 +279,9 @@ function createCamelot(origin: string) {
     // a claim that a home is on the market needs a page behind it; once given, it holds for the rest of the conversation
     for (const l of listings) { const link = httpUrl(l.source_url); if (link || l.status === "not_listed") memory.listings.set(l.home_id, { status: l.status, price: l.price, source_url: link }); }
     for (const f of findings) note(memory, f.home_id, { wish: f.wish, verdict: f.verdict, note: f.note, source_url: httpUrl(f.source_url) });
+    const strict = sample && memory.wishes.length > 0 && !user_accepts_unconfirmed;
+    // homes confirmed in an earlier try wait here until there are enough for a round of cards
+    if (strict) home_ids = [...new Set([...home_ids, ...[...memory.findings.keys(), ...memory.listings.keys()].filter((id) => !memory.shown.has(id) && confirmed(memory, id))])];
     let homes = getHomes(sample || only_these ? home_ids : [...home_ids, ...memory.list]);
     if (!homes.length) return problem("None of those ids are in the records. Use ids from search_homes or find_place.");
     if (sample) {
@@ -283,10 +291,21 @@ function createCamelot(origin: string) {
       const asked = homes.length;
       if (!user_accepts_unconfirmed) {
         homes = homes.filter((h) => confirmed(memory, h.id) && checks(criteria, h).every((c) => c.meets === "yes"));
+        if (strict && remembers && homes.length < MIN_CARDS && memory.short < RESEARCH_ROUNDS - 1 && (homes.length || findings.length || listings.length)) {
+          const ruledOut = [...memory.findings.keys(), ...memory.listings.keys()];
+          const batch = search(criteria, 12, { exclude: [...new Set([...memory.shown, ...memory.offered, ...ruledOut, ...home_ids])] }).homes;
+          if (batch.length) {
+            memory.short++;
+            batch.forEach((h) => memory.offered.add(h.id));
+            return problem(`No cards were shown yet: ${homes.length} home${homes.length === 1 ? " is" : "s are"} confirmed on everything, and a useful round needs at least ${MIN_CARDS}. This is try ${memory.short} of ${RESEARCH_ROUNDS}. Keep going now, in this turn, without asking the user. Do about 3 more web searches with different words or sites for homes that have: ${memory.wishes.join("; ")}. Match addresses with find_place, and check these homes too: ${batch.map((h) => `${h.address}, ${h.city} (${h.id})`).join("; ")}. Then call show_homes again with every home you checked. Confirmed homes are remembered, so don't check them again. Never lower the bar to reach ${MIN_CARDS}.`);
+          }
+        }
+        if (!homes.length && memory.short >= RESEARCH_ROUNDS - 1) return problem(`No cards were shown: after ${RESEARCH_ROUNDS} tries, no home is confirmed on everything (${memory.wishes.join("; ")}). Stop searching. Tell the user you looked thoroughly and the request is rare, say what came closest, and ask: loosen something, or see homes that fit the records with that wish marked unknown (user_accepts_unconfirmed).`);
         if (!homes.length) return problem(`No cards were shown: none of these ${asked} homes is confirmed on everything the user asked for${memory.wishes.length ? ` (${memory.wishes.join("; ")})` : ""}. If you haven't researched them, do that now and send a finding with a link for each wish. If you have, search the web once more for homes that have it, or tell the user plainly what couldn't be confirmed and ask: change or drop that wish, or see homes that fit the records with it marked unknown (user_accepts_unconfirmed).`);
       }
       left_out = asked - homes.length;
       homes.forEach((h) => memory.shown.add(h.id));
+      memory.short = 0;
       if (!googleOn) homes.forEach((h) => void aerial(h));
     }
     const rank: Record<string, number> = { for_sale: 0, pending: 1 };
@@ -310,7 +329,7 @@ function createCamelot(origin: string) {
     return reply(
       { stage, reading, wishes: memory.wishes, matches, funnel, center: criteria.near ?? null, liked_so_far: memory.liked.size, homes: cards, left_out, export_url: exportUrl(criteria, memory), list_export_url: exportUrl(criteria, memory, cards) },
       stage === "sample"
-        ? `${left_out ? `${left_out} of the homes you sent weren't confirmed on everything, so they were left out. ` : ""}${memory.wishes.length && !user_accepts_unconfirmed ? `Say these ${cards.length} are confirmed on every wish and how you know. ${cards.length < 4 ? "Say plainly that these were all you could confirm. " : ""}` : ""}${user_accepts_unconfirmed ? "Say which wishes are unconfirmed for these homes. " : ""}` + "The user can like or pass on each card. The cards may not have opened, so don\'t mention cards being above. List the homes in your reply as a short numbered list (address, one telling fact) and ask which they like, by tapping or by number. Then stop and wait. Their answer goes to learn_from_reactions, unless they ask for the matches."
+        ? `${left_out ? `${left_out} of the homes you sent weren't confirmed on everything, so they were left out. ` : ""}${memory.wishes.length && !user_accepts_unconfirmed ? `Say these ${cards.length} are confirmed on every wish and how you know. ${cards.length < MIN_CARDS ? "Say plainly that you looked thoroughly and could only confirm this many because the request is rare, and offer to loosen something. " : cards.length < 4 ? "Say plainly that these were all you could confirm. " : ""}` : ""}${user_accepts_unconfirmed ? "Say which wishes are unconfirmed for these homes. " : ""}` + "The user can like or pass on each card. The cards may not have opened, so don\'t mention cards being above. List the homes in your reply as a short numbered list (address, one telling fact) and ask which they like, by tapping or by number. Then stop and wait. Their answer goes to learn_from_reactions, unless they ask for the matches."
         : "Summarize in two or three sentences: the strongest home and why, which are for sale, and what stayed unknown. Say anything marked no. Offer to research more of these, to find more with search_homes purpose list and more true, or to export: list_export_url downloads this list with everything shown, and export_maybes covers every home that fits.",
     );
   });

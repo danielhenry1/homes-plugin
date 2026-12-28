@@ -51,6 +51,8 @@ The flow narrows in four steps, cheapest first:
 
 **Getting more precise is part of the flow.** People know what they want when they see it, so refining had to be fast. You like or pass on a few cards, and can say what put you off in one tap. "Bad photo" is one of the options, and it never counts against the home itself. Camelot looks for what separates your likes from your passes, suggests a rule, and asks before using it.
 
+**One card isn't a comparison.** If fewer than three homes are confirmed, the server hands ChatGPT 12 more to check, for up to three tries. It never lowers the bar to fill the cards: a rare request can still end with one or two, and ChatGPT says why.
+
 **It doesn't need a skill.** Skills weren't available on my free ChatGPT account, so the playbook lives in the server's instructions and in each tool's reply. I tested it on a free account, and nothing in it needs a paid feature.
 
 **Maps and images are built in.** Nobody picks a home from a spreadsheet row. Cards show Google Street View, and results sit on a map you can move around and search again from.

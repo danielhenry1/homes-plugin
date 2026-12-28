@@ -64,6 +64,7 @@ Without a key, cards show blurry aerial photos. For street photos, create a Goog
 - **ChatGPT finds the places, the server measures.** For "near a McDonald's" or a neighborhood the records don't name, ChatGPT looks up addresses or boundary streets and sends them in one search. Results say how many places were checked. Addresses that aren't homes on file are looked up with the US Census Bureau's free service; only the address is sent.
 - **Every card meets every criterion.** Wishes the records can't check, such as a pool or being for sale, are researched before any card is shown. The server leaves out homes without a confirmed, linked finding for each one, unless the user asks to see them anyway.
 - **Criteria can't slip away.** ChatGPT resends them each round. If one goes missing, the server names it and holds the search until ChatGPT puts it back or sends the same call again to confirm.
+- **Aims for at least three cards.** With fewer confirmed, the server sends ChatGPT 12 more homes to research, up to three tries in all.
 - **Claims need a source.** A web finding or for-sale label without a link is shown as unknown.
 
 ## Host it

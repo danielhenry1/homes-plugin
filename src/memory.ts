@@ -5,9 +5,9 @@ import { randomUUID } from "node:crypto";
 import type { Criteria } from "./homes.ts";
 export type Listing = { status: "for_sale" | "pending" | "recently_sold" | "not_listed"; price?: number; source_url?: string };
 export type Finding = { wish: string; verdict: "yes" | "no" | "unclear"; note: string; source_url?: string };
-export type Memory = { listings: Map<string, Listing>; criteria: Criteria | null; asked: string; wishes: string[]; findings: Map<string, Finding[]>; shown: Set<string>; liked: Set<string>; passed: Set<string>; judged: Set<string>; badPhoto: Set<string>; list: string[]; listed: Set<string>; rounds: number };
+export type Memory = { listings: Map<string, Listing>; criteria: Criteria | null; asked: string; wishes: string[]; findings: Map<string, Finding[]>; shown: Set<string>; liked: Set<string>; passed: Set<string>; judged: Set<string>; badPhoto: Set<string>; list: string[]; listed: Set<string>; rounds: number; offered: Set<string>; short: number };
 const sessions = new Map<string, Memory>();
-const fresh = (): Memory => ({ listings: new Map(), criteria: null, asked: "", wishes: [], findings: new Map(), shown: new Set(), liked: new Set(), passed: new Set(), judged: new Set(), badPhoto: new Set(), list: [], listed: new Set(), rounds: 0 });
+const fresh = (): Memory => ({ listings: new Map(), criteria: null, asked: "", wishes: [], findings: new Map(), shown: new Set(), liked: new Set(), passed: new Set(), judged: new Set(), badPhoto: new Set(), list: [], listed: new Set(), rounds: 0, offered: new Set(), short: 0 });
 
 export function recall(session: unknown): Memory {
   if (typeof session !== "string" || !session) return fresh();
@@ -47,6 +47,11 @@ export function restore(m: Memory, now: Criteria): Criteria {
   return out;
 }
 const alike = (a: string, b: string) => plain(a) === plain(b) || plain(a).split(" ").some((w) => w.length > 3 && plain(b).split(" ").includes(w));
+/** A different request gets a fresh research allowance. Rewording a wish or resending the same search doesn't. */
+export function sameRequest(m: Memory, now: Criteria, wishes: string[]): boolean {
+  const flat = (c: Criteria) => JSON.stringify(Object.entries(c).filter(([, v]) => v != null && v !== false).sort(([a], [b]) => a.localeCompare(b)));
+  return !!m.criteria && flat(m.criteria) === flat(now) && m.wishes.length === wishes.length && wishes.every((w) => m.wishes.some((x) => alike(w, x)));
+}
 /** Names what a new search dropped since the last one. Sending the same search again confirms it was on purpose. */
 export function dropped(m: Memory, now: Criteria, wishes?: string[]): string[] {
   const gone = m.criteria ? [...missing(m.criteria, now).map((k) => `${k}: ${JSON.stringify(m.criteria![k])}`), ...(wishes ? m.wishes.filter((w) => !wishes.some((x) => alike(w, x))).map((w) => `wish: ${w}`) : [])] : [];

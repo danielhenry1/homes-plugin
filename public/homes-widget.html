@@ -108,7 +108,7 @@ window.addEventListener("message", (e) => {
   const m = e.data;
   if (e.source !== window.parent || m?.jsonrpc !== "2.0") return;
   if (m.id != null && !m.method) { const w = waiting.get(m.id); waiting.delete(m.id); return m.error ? w?.fail(m.error) : w?.ok(m.result); }
-  if (m.method === "ui/notifications/tool-result") start(m.params?.structuredContent);
+  if (m.method === "ui/notifications/tool-result") { if (!m.params?.structuredContent?.homes?.length && !shown) app.replaceChildren(el("p", { class: "soft small" }, "Still checking homes")); start(m.params?.structuredContent); }
   if (m.method === "ui/notifications/host-context-changed") theme(m.params?.theme);
   if (m.method === "ui/resource-teardown" && m.id != null) post({ id: m.id, result: {} });
 });

@@ -178,12 +178,17 @@ test("cards only show homes confirmed on every wish the records can't check", as
 
   const pool = (home_id: string, verdict = "yes", source_url: string | undefined = url) => ({ home_id, wish: "swimming pool", verdict, note: "Listing mentions a pool", ...(source_url ? { source_url } : {}) });
   const sale = (home_id: string, status = "for_sale") => ({ home_id, status, price: 300000, source_url: url });
-  const show = await call("show_homes", { stage: "sample", home_ids: ids.slice(0, 5), criteria: c, wishes,
+  const send = () => call("show_homes", { stage: "sample", home_ids: ids.slice(0, 5), criteria: c, wishes,
     findings: [pool(ids[0]), pool(ids[1], "yes", ""), pool(ids[2], "no"), pool(ids[3]), pool(ids[4])], listings: [sale(ids[0]), sale(ids[1]), sale(ids[2]), sale(ids[3], "recently_sold")] }, chat);
+  const tries = [await send(), await send()];
+  for (const [n, t] of tries.entries()) assert.ok(t.isError && t.content[0].text.includes(`1 home is confirmed`) && t.content[0].text.includes(`try ${n + 1} of 3`));
+  const batch = (t: any) => t.content[0].text.match(/\d{14}/g);
+  assert.equal(new Set([...ids, ...batch(tries[0]), ...batch(tries[1])]).size, 36, "each try brings 12 new homes");
+  const show = await send();
   assert.deepEqual(show.data.homes.map((h: any) => h.id), [ids[0]], "no link, a no, a sold home and a missing listing all stay out");
   assert.equal(show.data.left_out, 4);
   assert.ok(show.data.homes[0].checks.every((x: any) => x.meets === "yes") && show.data.homes[0].checks.length === 5);
-  assert.match(show.data.next_step, /all you could confirm/);
+  assert.match(show.data.next_step, /request is rare/);
 
   const wrongPlace = (await call("find_place", { addresses: ["3150 W Schubert Ave, Chicago"], criteria: c }, chat)).data.found[0];
   assert.equal(wrongPlace.fits_criteria, false);
@@ -192,13 +197,26 @@ test("cards only show homes confirmed on every wish the records can't check", as
   // confirmed later, never shown: it comes back first, and ruled-out homes don't come back
   await call("show_homes", { stage: "sample", home_ids: [ids[4], ids[5]], criteria: c, findings: [pool(ids[5])], listings: [sale(ids[4])] }, chat);
   const next = await call("search_homes", { criteria: c, wishes, purpose: "sample", liked_ids: [ids[0]] }, chat), again = next.data.homes.map((h: any) => h.id);
-  for (const id of [ids[0], ids[2], ids[3], ids[4]]) assert.ok(!again.includes(id));
+  assert.equal(again[0], ids[4], "the lone confirmed home was held back and leads the next round");
+  for (const id of [ids[0], ids[2], ids[3]]) assert.ok(!again.includes(id));
 
-  const anyway = await call("show_homes", { stage: "sample", home_ids: again.slice(0, 4), criteria: c, user_accepts_unconfirmed: true }, chat);
+  const anyway = await call("show_homes", { stage: "sample", home_ids: again.slice(1, 5), criteria: c, user_accepts_unconfirmed: true }, chat);
   assert.equal(anyway.data.homes.length, 4);
   assert.ok(anyway.data.homes.every((h: any) => h.checks.some((x: any) => x.meets === "unknown")), "marked unknown, not passed off as meeting it");
   const list = await call("search_homes", { criteria: c, wishes, purpose: "list" }, chat);
   assert.deepEqual(list.data.homes.slice(0, 2).map((h: any) => h.id), [ids[0], ids[4]], "the liked home, then the confirmed one");
+});
+
+test("research goes on until 3 homes are confirmed, and earlier finds are kept", async () => {
+  const chat = "three", wishes = ["Swimming pool"], c = { area: "Greater Grand Crossing", min_bedrooms: 3 };
+  const ids = (await call("search_homes", { criteria: c, wishes, purpose: "sample" }, chat)).data.homes.map((h: any) => h.id);
+  const found = (home_id: string, verdict = "yes") => ({ home_id, wish: "Swimming pool", verdict, note: "Pool", source_url: "https://example.com/p" });
+  const show = (home_ids: string[], findings: any[]) => call("show_homes", { stage: "sample", home_ids, criteria: c, findings }, chat);
+  assert.ok((await show(ids.slice(0, 2), [found(ids[0]), found(ids[1])])).isError, "two isn't enough");
+  const enough = await show([ids[2]], [found(ids[2])]);
+  assert.deepEqual(new Set(enough.data.homes.map((h: any) => h.id)), new Set(ids.slice(0, 3)), "the first two weren't sent again but are shown");
+  for (let i = 3; i < 5; i++) assert.match((await show([ids[i]], [found(ids[i], "no")])).content[0].text, /Keep going now/);
+  assert.match((await show([ids[5]], [found(ids[5], "no")])).content[0].text, /Stop searching/, "then it gives up and says so");
 });
 
 test("a bad photo isn't held against the home", async () => {
