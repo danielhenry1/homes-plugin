@@ -144,7 +144,8 @@ const STATUS = { for_sale: "For sale", pending: "Sale pending", recently_sold: "
 const tags = (h) => el("span", { class: "tags" },
   STATUS[h.listing?.status] && el("span", { class: `tag ${h.listing.status === "for_sale" ? "sale" : "other"}` }, STATUS[h.listing.status] + (h.listing.price ? ` ${usd(h.listing.price)}` : "")),
   h.liked && el("span", { class: "tag love" }, "♥ Liked"));
-const exportButton = (data, picks) => data.export_url && el("button", { type: "button", onclick: () => open(data.export_url + (picks ? `?${new URLSearchParams(picks())}` : "")) }, "Export all maybes");
+const download = (label, url, picks) => url && el("button", { type: "button", onclick: () => open(url + (picks ? `?${new URLSearchParams(picks())}` : "")) }, label);
+const exportButtons = (data, picks) => [download(`Export ${data.homes.length === 1 ? "this home" : `these ${data.homes.length}`}`, data.list_export_url, picks), download("Export all maybes", data.export_url, picks)];
 const MARK = { yes: ["✓", "Meets"], no: ["✕", "Does not meet"], unknown: ["?", "Unknown"] };
 const checkList = (h) => el("ul", { class: "checks" }, h.checks.map((c) => el("li", {},
   el("span", { class: `mark ${c.meets}`, role: "img", "aria-label": MARK[c.meets][1] }, MARK[c.meets][0]),
@@ -246,7 +247,7 @@ function deck(data) {
         chosen.has(r) ? chosen.delete(r) : chosen.add(r); why.set("all", [...chosen]); e.currentTarget.setAttribute("aria-pressed", String(chosen.has(r))); save();
       } }, r))) : null,
       ready ? el("p", { class: "soft" }, "Feeling calibrated? Your likes will be included.") : null,
-      el("div", { class: "actions", style: toList ? {} : { gridTemplateColumns: "1fr" } }, refine, toList), problem, data.export_url && el("p", { class: "soft small", style: { marginTop: "10px" } }, `All maybes: a spreadsheet of every home that fits${data.wishes?.length ? " the records" : ""}${data.matches > 50000 ? " (the first 50,000)" : ` (${num(data.matches)})`}. `, exportButton(data, () => ({ liked: liked.map((h) => h.id).join(), passed: passed.map((h) => h.id).join() }))),
+      el("div", { class: "actions", style: toList ? {} : { gridTemplateColumns: "1fr" } }, refine, toList), problem, data.export_url && el("p", { class: "soft small", style: { marginTop: "10px" } }, `All maybes: a spreadsheet of every home that fits${data.wishes?.length ? " the records" : ""}${data.matches > 50000 ? " (the first 50,000)" : ` (${num(data.matches)})`}. `, el("span", { class: "links" }, exportButtons(data, () => ({ liked: liked.map((h) => h.id).join(), passed: passed.map((h) => h.id).join() })))),
       sent ? null : el("button", { type: "button", class: "again", style: { border: 0, padding: "8px 0" }, onclick: () => { at = 0; picks.clear(); why.clear(); draw(); } }, "Go through these again")));
     if (focusNext) (ready ? toList : refine).focus({ preventScroll: true });
   };
@@ -380,10 +381,11 @@ function results(data) {
   if (more) rows.slice(8).forEach((r) => (r.hidden = true));
   app.replaceChildren(
     el("div", { class: "head" }, el("h2", {}, `${data.homes.length} likely match${data.homes.length === 1 ? "" : "es"}`), el("span", { class: "soft small" }, `of ${num(data.matches)} that fit${data.wishes?.length ? " the records" : ""}`)),
+    el("div", { class: "links", style: { margin: "0 0 10px" } }, exportButtons(data)[0]),
     theMap, sale ? el("p", { class: "soft small", style: { margin: "0 2px 8px" } }, el("span", { class: "tag sale" }, "For sale"), ` ${sale} of these ${sale === 1 ? "is" : "are"} listed for sale, in green on the map.`) : "", ...rows, ...(more ? [more] : []),
     el("div", { class: "links", style: { margin: "4px 0" } },
       data.matches > data.homes.length && (() => { const b = el("button", { type: "button", onclick: async () => { b.disabled = true; try { await say("These look right. Find more homes like them."); b.textContent = "Asked for more"; } catch { b.disabled = false; b.textContent = "That didn't send. Try again"; } } }, "Find more like these"); return b; })(),
-      exportButton(data)),
+      exportButtons(data)[1]),
     data.export_url ? el("p", { class: "soft small", style: { margin: "2px" } }, `All maybes is a spreadsheet of ${data.matches > 50000 ? `the first 50,000 of ${num(data.matches)}` : `all ${num(data.matches)}`} homes that fit${data.wishes?.length ? " the records" : ""}, without the ones you passed on.`) : "",
     el("p", { class: "soft small", style: { margin: "10px 2px" } }, "Estimates are rough and typically 10 to 17% off. County records are from 2025, so recent work may be missing."));
 }

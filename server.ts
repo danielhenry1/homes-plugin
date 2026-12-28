@@ -308,14 +308,14 @@ function createNespresso(origin: string) {
     if (stage === "results") cards.sort((a, b) => (rank[a.listing?.status ?? ""] ?? 2) - (rank[b.listing?.status ?? ""] ?? 2));
     const { funnel, matches } = count(criteria);
     return reply(
-      { stage, reading, wishes: memory.wishes, matches, funnel, center: criteria.near ?? null, liked_so_far: memory.liked.size, homes: cards, left_out, export_url: exportUrl(criteria, memory) },
+      { stage, reading, wishes: memory.wishes, matches, funnel, center: criteria.near ?? null, liked_so_far: memory.liked.size, homes: cards, left_out, export_url: exportUrl(criteria, memory), list_export_url: exportUrl(criteria, memory, cards) },
       stage === "sample"
         ? `${left_out ? `${left_out} of the homes you sent weren't confirmed on everything, so they were left out. ` : ""}${memory.wishes.length && !user_accepts_unconfirmed ? `Say these ${cards.length} are confirmed on every wish and how you know. ${cards.length < 4 ? "Say plainly that these were all you could confirm. " : ""}` : ""}${user_accepts_unconfirmed ? "Say which wishes are unconfirmed for these homes. " : ""}` + "The user can like or pass on each card. The cards may not have opened, so don\'t mention cards being above. List the homes in your reply as a short numbered list (address, one telling fact) and ask which they like, by tapping or by number. Then stop and wait. Their answer goes to learn_from_reactions, unless they ask for the matches."
-        : "Summarize in two or three sentences: the strongest home and why, which are for sale, and what stayed unknown. Say anything marked no. Offer to research more of these, to find more with search_homes purpose list and more true, or to export all maybes.",
+        : "Summarize in two or three sentences: the strongest home and why, which are for sale, and what stayed unknown. Say anything marked no. Offer to research more of these, to find more with search_homes purpose list and more true, or to export: list_export_url downloads this list with everything shown, and export_maybes covers every home that fits.",
     );
   });
 
-  const exportUrl = (criteria: Criteria, memory: Memory) => `${origin}/export/${saveExport(criteria, memory)}.csv`;
+  const exportUrl = (criteria: Criteria, memory: Memory, cards?: any[]) => `${origin}/export/${saveExport(criteria, memory, cards)}.csv`;
   tool("export_maybes", {
     title: "Export all maybes",
     description: "Use this when the user wants to export, download or get a spreadsheet of all maybes: every home that still fits the criteria, plus their likes, minus the ones they passed on. Returns a download link.",
@@ -355,18 +355,34 @@ function createNespresso(origin: string) {
 }
 
 const EXPORT_ROWS = 50_000;
+const LISTED = { for_sale: "For sale", pending: "Sale pending", recently_sold: "Recently sold", not_listed: "No listing found" };
 // Excel runs cells that start with these characters as formulas
 const cell = (v: unknown) => { const t = v == null ? "" : String(v), s = typeof v === "string" && /^[=+\-@\t\r]/.test(t) ? `'${t}` : t; return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s; };
 function* exportRows(criteria: Criteria, memory: Memory): Generator<string> {
-  const LABEL = { for_sale: "For sale", pending: "Sale pending", recently_sold: "Recently sold", not_listed: "No listing found" };
   yield "Your pick,Listing,Asking price,Listing link,Address,City,ZIP,Chicago neighborhood,Type,Bedrooms,Full baths,Half baths,Living sq ft,Lot sq ft,Year built,Basement,Garage cars,Estimated value (rough),Last sale price,Last sale date,Research notes,Map link,Parcel number\r\n";
   const row = (h: Home) => {
     const l = memory.listings.get(h.id);
-    return [memory.liked.has(h.id) ? "Liked" : memory.listed.has(h.id) ? "Likely match" : "Maybe", l ? LABEL[l.status] : "Not checked", l?.price, l?.source_url, h.address, h.city, h.zip, h.chicago_neighborhood, h.home_type, h.bedrooms_total, h.full_baths_total, h.half_baths_total, h.living_sqft, h.lot_sqft, h.year_built, h.basement, h.garage_cars, h.estimated_value, h.last_sale_price, h.last_sale_date, (memory.findings.get(h.id) ?? []).map((f) => `${f.wish}: ${f.verdict}, ${f.note}`).join("; "), `https://www.google.com/maps/search/?api=1&query=${h.latitude},${h.longitude}`, h.id].map(cell).join(",") + "\r\n";
+    return [memory.liked.has(h.id) ? "Liked" : memory.listed.has(h.id) ? "Likely match" : "Maybe", l ? LISTED[l.status] : "Not checked", l?.price, l?.source_url, h.address, h.city, h.zip, h.chicago_neighborhood, h.home_type, h.bedrooms_total, h.full_baths_total, h.half_baths_total, h.living_sqft, h.lot_sqft, h.year_built, h.basement, h.garage_cars, h.estimated_value, h.last_sale_price, h.last_sale_date, (memory.findings.get(h.id) ?? []).map((f) => `${f.wish}: ${f.verdict}, ${f.note}`).join("; "), `https://www.google.com/maps/search/?api=1&query=${h.latitude},${h.longitude}`, h.id].map(cell).join(",") + "\r\n";
   };
   const first = getHomes([...memory.liked, ...memory.list]).filter((h) => !memory.passed.has(h.id)), done = new Set(first.map((h) => h.id));
   for (const h of first) yield row(h);
   for (const h of everyMatch(criteria, EXPORT_ROWS)) if (!done.has(h.id) && !memory.passed.has(h.id)) yield row(h);
+}
+
+// Just the homes on screen, with everything the cards show: one column per criterion, and its source where there is one.
+function* shortlistRows(cards: any[], memory: Memory): Generator<string> {
+  const names = [...new Set(cards.flatMap((h) => h.checks.map((c: any) => c.criterion as string)))];
+  const linked = new Set(cards.flatMap((h) => h.checks.filter((c: any) => c.source_url).map((c: any) => c.criterion)));
+  const near = cards.some((h) => h.miles_away != null), MEETS: Record<string, string> = { yes: "Yes", no: "No", unknown: "Unknown" };
+  const line = (cells: unknown[]) => cells.map(cell).join(",") + "\r\n";
+  yield line(["Number", "Your pick", "Listing", "Asking price", "Listing link", "Address", "Area", "ZIP", "Type", "Bedrooms", "Full baths", "Half baths", "Living sq ft", "Lot sq ft", "Year built", "Estimated value (rough)", "Estimate based on", "Last sale price", "Last sale date", ...(near ? ["Miles away, straight line"] : []), "Criteria met", ...names.flatMap((n) => (linked.has(n) ? [n, `${n}: source link`] : [n])), "Street View link", "Map link", "Parcel number"]);
+  for (const [i, h] of cards.entries()) {
+    const met = h.checks.filter((c: any) => c.meets === "yes").length;
+    yield line([i + 1, memory.liked.has(h.id) ? "Liked" : memory.passed.has(h.id) ? "Passed" : "", h.listing ? LISTED[h.listing.status as keyof typeof LISTED] : "Not checked", h.listing?.price, h.listing?.source_url, h.address, h.area, h.zip, h.type, h.bedrooms, h.full_baths, h.half_baths, h.living_sqft, h.lot_sqft, h.year_built, h.estimated_value, h.estimate_from, h.last_sale?.price, h.last_sale?.date,
+      ...(near ? [h.miles_away] : []), h.checks.length ? `${met} of ${h.checks.length}` : "",
+      ...names.flatMap((n) => { const c = h.checks.find((x: any) => x.criterion === n), text = c ? MEETS[c.meets] + (c.detail ? `: ${c.detail}` : "") : ""; return linked.has(n) ? [text, c?.source_url] : [text]; }),
+      `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${h.latitude},${h.longitude}`, `https://www.google.com/maps/search/?api=1&query=${h.latitude},${h.longitude}`, h.id]);
+  }
 }
 
 const port = Number(process.env.PORT ?? 8787);
@@ -389,9 +405,9 @@ createServer(async (req, res) => {
     const q = new URL(req.url!, "http://x").searchParams, ids = (k: string) => (q.get(k) ?? "").split(",").filter((x) => /^\d{14}$/.test(x)).slice(0, 25);
     react(saved.memory, ids("liked"), ids("passed"));
     log("export downloaded");
-    res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="nespresso-maybes.csv"', "cache-control": "no-store", "x-robots-tag": "noindex" });
+    res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="nespresso-${saved.cards ? "shortlist" : "maybes"}.csv"`, "cache-control": "no-store", "x-robots-tag": "noindex" });
     // the leading mark tells Excel the file is UTF-8
-    return void Readable.from((function* () { yield "\uFEFF"; let part = ""; for (const line of exportRows(saved.criteria, saved.memory)) if ((part += line).length > 60_000) { yield part; part = ""; } yield part; })()).pipe(res);
+    return void Readable.from((function* () { yield "\uFEFF"; let part = ""; for (const line of saved.cards ? shortlistRows(saved.cards, saved.memory) : exportRows(saved.criteria, saved.memory)) if ((part += line).length > 60_000) { yield part; part = ""; } yield part; })()).pipe(res);
   }
 
   const photo = path.match(/^\/aerial\/(\d{14})\.jpg$/);

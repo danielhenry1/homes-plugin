@@ -220,6 +220,20 @@ test("a criterion ChatGPT forgets is flagged, and dropped only on purpose", asyn
   assert.ok((await call("export_maybes", { criteria: {} }, c2)).isError);
 });
 
+test("the shortlist export holds what the cards show, with listing and source links", async () => {
+  const chat = "shortlist", wishes = ["Good light"], s = await call("search_homes", { criteria: kiln, wishes, purpose: "list", user_asked_for_matches: true }, chat), ids = s.data.homes.map((h: any) => h.id);
+  const shown = await call("show_homes", { stage: "results", home_ids: ids, criteria: kiln, findings: [{ home_id: ids[1], wish: "Good light", verdict: "yes", note: 'Sunny, "bright" rooms', source_url: "https://example.com/light" }], listings: [{ home_id: ids[2], status: "for_sale", price: 650000, source_url: "https://example.com/listing" }] }, chat);
+  const res = await fetch(`${shown.data.list_export_url}?liked=${ids[3]}`), rows = (await res.text()).replace(/^\uFEFF/, "").trim().split("\r\n");
+  assert.match(res.headers.get("content-disposition")!, /^attachment; filename="nespresso-shortlist\.csv"$/);
+  assert.equal(rows.length, 21);
+  for (const c of shown.data.homes[0].checks) assert.ok(rows[0].includes(c.criterion), c.criterion);
+  assert.ok(rows[1].startsWith("1,,For sale,650000,https://example.com/listing,"), "same order as the screen, for sale first");
+  const lit = rows.find((r) => r.endsWith(ids[1]))!;
+  assert.ok(lit.includes('"Yes: Sunny, ""bright"" rooms",https://example.com/light') && lit.includes("6 of 6"));
+  assert.ok(rows.find((r) => r.endsWith(ids[3]))!.includes(",Liked,"));
+  assert.ok(rows.find((r) => r.endsWith(ids[4]))!.includes("Unknown: Not checked yet"));
+});
+
 test("listings match to homes in one call, and a for-sale tag sticks", async () => {
   const m = await call("find_place", { addresses: ["3150 West Schubert Ave, Chicago, IL 60647", "600 N Dearborn St #601, Chicago, IL 60654", "1 Made Up Way, Chicago"] });
   assert.deepEqual(m.data.found.map((h: any) => h.address), ["3150 W Schubert Ave", "600 N Dearborn St 601"]);

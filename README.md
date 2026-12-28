@@ -40,7 +40,7 @@ Without a key, cards show blurry aerial photos. For street photos, create a Goog
 | `explain_limits` | Shows what loosening each criterion would open up |
 | `show_homes` | Shows like / pass cards, or the list on a map |
 | `learn_from_reactions` | Finds what separates likes from passes, suggests a rule, and offers the likely matches |
-| `export_maybes` | Makes a spreadsheet of every home that still fits, minus passes |
+| `export_maybes` | Makes a spreadsheet of every home that still fits, minus passes. The likely matches and the cards also have a button that exports just the homes on screen, with every check and its source |
 
 - **No skill needed.** The order of steps lives in the server's instructions and in each tool's result, so it works on accounts without skills.
 - **It remembers the conversation, not the person.** The server keeps the homes seen, liked and passed on under ChatGPT's anonymous conversation id, in memory only, so homes don't repeat and likes reach the list. A restart clears it.

@@ -61,10 +61,11 @@ export function react(m: Memory, liked: string[] = [], passed: string[] = []) {
 }
 
 // Export links: a long random address per search, kept in memory only and gone after a restart.
-const exports_ = new Map<string, { criteria: any; memory: Memory }>();
-export function saveExport(criteria: any, memory: Memory): string {
+type Export = { criteria: any; memory: Memory; cards?: any[] }; // cards: just the homes on screen
+const exports_ = new Map<string, Export>();
+export function saveExport(criteria: any, memory: Memory, cards?: any[]): string {
   const id = randomUUID();
-  exports_.set(id, { criteria, memory });
+  exports_.set(id, { criteria, memory, cards });
   if (exports_.size > 500) exports_.delete(exports_.keys().next().value!);
   return id;
 }
