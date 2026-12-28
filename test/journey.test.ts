@@ -201,6 +201,19 @@ test("cards only show homes confirmed on every wish the records can't check", as
   assert.deepEqual(list.data.homes.slice(0, 2).map((h: any) => h.id), [ids[0], ids[4]], "the liked home, then the confirmed one");
 });
 
+test("a bad photo isn't held against the home", async () => {
+  const learn = async (reasons: string | undefined, chat: string) => {
+    const ids = (await call("search_homes", { criteria: kiln, purpose: "list", user_asked_for_matches: true }, chat)).data.homes.sort((a: any, b: any) => b.lot_sqft - a.lot_sqft).map((h: any) => h.id);
+    return call("learn_from_reactions", { criteria: kiln, liked_ids: ids.slice(0, 1), passed_ids: ids.slice(-1), reasons }, chat);
+  };
+  assert.ok((await learn("yard", "photo-1")).data.suggestion);
+  const photo = await learn("bad photo", "photo-2");
+  assert.ok(!photo.data.suggestion && /says nothing about the homes/.test(JSON.stringify(photo)));
+  assert.ok((await learn("too small, bad photo", "photo-3")).data.suggestion, "another reason still counts");
+  const again = await call("learn_from_reactions", { criteria: kiln, liked_ids: [], passed_ids: photo.data.passed.map((h: any) => h.id) }, "photo-2");
+  assert.ok(!again.data.suggestion, "it stays out in later rounds too");
+});
+
 test("a criterion ChatGPT forgets is flagged, and dropped only on purpose", async () => {
   const chat = "forgetful", wishes = ["Swimming pool"], { garage, ...without } = kiln, find = (criteria: any, w = wishes) => call("search_homes", { criteria, wishes: w, purpose: "sample" }, chat);
   assert.ok(!(await find(kiln)).isError);

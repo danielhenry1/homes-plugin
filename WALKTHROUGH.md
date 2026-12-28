@@ -49,7 +49,7 @@ The flow narrows in four steps, cheapest first:
 | 3. Subjective refine | ChatGPT | Researches what the records can't answer, with a link for each finding |
 | 4. User refine | You | Like or pass on up to four homes that meet every criterion |
 
-**Getting more precise is part of the flow.** People know what they want when they see it, so refining had to be fast. You like or pass on a few cards, and can say what put you off in one tap. Camelot looks for what separates your likes from your passes, suggests a rule, and asks before using it.
+**Getting more precise is part of the flow.** People know what they want when they see it, so refining had to be fast. You like or pass on a few cards, and can say what put you off in one tap. "Bad photo" is one of the options, and it never counts against the home itself. Camelot looks for what separates your likes from your passes, suggests a rule, and asks before using it.
 
 **It doesn't need a skill.** Skills weren't available on my free ChatGPT account, so the playbook lives in the server's instructions and in each tool's reply. I tested it on a free account, and nothing in it needs a paid feature.
 

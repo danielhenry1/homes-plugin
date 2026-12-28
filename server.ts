@@ -7,7 +7,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { z } from "zod";
 import { aerial } from "./src/aerial.ts";
 import { googleOn, map as googleMap, street } from "./src/google.ts";
-import { confirmed, dropped, getExport, restore, note, standing, react, recall, saveExport, type Listing, type Memory } from "./src/memory.ts";
+import { confirmed, dropped, getExport, photoOnly, restore, note, standing, react, recall, saveExport, type Listing, type Memory } from "./src/memory.ts";
 import { checks, count, everyMatch, findAddress, findPlace, getHomes, HOMES_TOTAL, DEFAULT_MILES, inArea, milesBetween, pattern, search, settle, whatIf, type Criteria, type Home } from "./src/homes.ts";
 
 // Keep this address fixed, old name included. ChatGPT opens its own stored copy of the card, and pointing it at a new address can leave it with none.
@@ -338,16 +338,17 @@ function createCamelot(origin: string) {
     react(memory, liked_ids, passed_ids);
     criteria = restore(memory, criteria);
     memory.rounds++;
+    const photo = photoOnly(memory, passed_ids, reasons), photoNote = photo ? "They passed because of a bad photo, which says nothing about the homes, so don't change the criteria or guess at their taste from those passes. " : "";
     // judge on every reaction in this conversation, not only the latest round
     const liked = getHomes([...memory.liked]), passed = getHomes([...memory.passed]);
-    const suggestion = pattern(criteria, liked, passed);
+    const suggestion = pattern(criteria, liked, passed.filter((h) => !memory.badPhoto.has(h.id)));
     const facts = { liked: liked.map((h) => brief(h, criteria.near)), passed: passed.map((h) => brief(h, criteria.near)), reasons, suggestion };
-    if (!liked.length) return reply(facts, "Nothing has been liked yet. Ask one question about what felt off, then search again with changed criteria or wishes and purpose sample.");
+    if (!liked.length) return reply(facts, photo ? `${photoNote}Offer another round of cards: search_homes purpose "sample" with the same criteria and wishes.` : "Nothing has been liked yet. Ask one question about what felt off, then search again with changed criteria or wishes and purpose sample.");
     const size = Math.min(20, suggestion?.homes_left ?? count(criteria).matches);
     const offer = `"If you feel calibrated, I can show you ${size} likely matches."`;
     const ready = liked.length >= 2 || memory.rounds >= 2;
     return reply({ ...facts, ready_for_list: ready },
-      `${suggestion ? `Tell the user what you noticed and ask whether to make it a must (${suggestion.homes_left.toLocaleString("en-US")} homes would be left). It is a guess from a few homes, so their stated reasons win. ` : reasons ? "Go by the user's reasons. " : "Say in one line what the liked homes have in common. "}` +
+      `${photoNote}${suggestion ? `Tell the user what you noticed and ask whether to make it a must (${suggestion.homes_left.toLocaleString("en-US")} homes would be left). It is a guess from a few homes, so their stated reasons win. ` : photo ? "" : reasons ? "Go by the user's reasons. " : "Say in one line what the liked homes have in common. "}` +
       `Then ${ready ? `recommend moving on: ${offer} Another round of cards is the alternative` : `offer both: another round of cards, or ${offer}`}. Mention that their likes will be included. Stop and wait. Another round: search_homes purpose "sample". The matches: search_homes purpose "list".`);
   });
 

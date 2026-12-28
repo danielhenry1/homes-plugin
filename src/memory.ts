@@ -5,9 +5,9 @@ import { randomUUID } from "node:crypto";
 import type { Criteria } from "./homes.ts";
 export type Listing = { status: "for_sale" | "pending" | "recently_sold" | "not_listed"; price?: number; source_url?: string };
 export type Finding = { wish: string; verdict: "yes" | "no" | "unclear"; note: string; source_url?: string };
-export type Memory = { listings: Map<string, Listing>; criteria: Criteria | null; asked: string; wishes: string[]; findings: Map<string, Finding[]>; shown: Set<string>; liked: Set<string>; passed: Set<string>; list: string[]; listed: Set<string>; rounds: number };
+export type Memory = { listings: Map<string, Listing>; criteria: Criteria | null; asked: string; wishes: string[]; findings: Map<string, Finding[]>; shown: Set<string>; liked: Set<string>; passed: Set<string>; judged: Set<string>; badPhoto: Set<string>; list: string[]; listed: Set<string>; rounds: number };
 const sessions = new Map<string, Memory>();
-const fresh = (): Memory => ({ listings: new Map(), criteria: null, asked: "", wishes: [], findings: new Map(), shown: new Set(), liked: new Set(), passed: new Set(), list: [], listed: new Set(), rounds: 0 });
+const fresh = (): Memory => ({ listings: new Map(), criteria: null, asked: "", wishes: [], findings: new Map(), shown: new Set(), liked: new Set(), passed: new Set(), judged: new Set(), badPhoto: new Set(), list: [], listed: new Set(), rounds: 0 });
 
 export function recall(session: unknown): Memory {
   if (typeof session !== "string" || !session) return fresh();
@@ -58,6 +58,14 @@ export function dropped(m: Memory, now: Criteria, wishes?: string[]): string[] {
 export function react(m: Memory, liked: string[] = [], passed: string[] = []) {
   for (const id of liked) { m.liked.add(id); m.passed.delete(id); m.shown.add(id); }
   for (const id of passed) { m.passed.add(id); m.liked.delete(id); m.shown.add(id); }
+}
+
+const PHOTO = /\b(photo|picture|image)s?\b/i, ABOUT_HOME = /\b(small|big|large|tiny|huge|yard|lot|location|area|neighbou?rhood|street|far|age|style|old|new|dated|ugly|value|price|pricey|expensive|cheap|cost)\b/i;
+/** A bad photo says nothing about the home, so when it's the only reason, this round's passes stay out of what we learn. */
+export function photoOnly(m: Memory, passed: string[], reasons = ""): boolean {
+  const only = PHOTO.test(reasons) && !ABOUT_HOME.test(reasons);
+  for (const id of passed) { if (only && !m.judged.has(id)) m.badPhoto.add(id); m.judged.add(id); }
+  return only;
 }
 
 // Export links: a long random address per search, kept in memory only and gone after a restart.

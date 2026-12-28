@@ -166,7 +166,7 @@ const photo = (h) => {
 };
 
 // ---- like / pass deck ----
-const REASONS = ["Too small", "Too big", "Yard", "Location", "Age or style", "Value"];
+const REASONS = ["Too small", "Too big", "Yard", "Location", "Age or style", "Value", "Bad photo"];
 function deck(data) {
   const saved = window.openai?.widgetState;
   const picks = new Map(saved?.picks ?? []), why = new Map(saved?.why ?? []);
