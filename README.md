@@ -1,28 +1,53 @@
-# homes-plugin
+# Nespresso
 
-A ChatGPT plugin that will find US homes matching any criteria.
+A ChatGPT plugin that finds any home in Cook County, Illinois, for any reason, whether or not it's for sale.
 
-Right now this is the to-do sample from OpenAI's
-[MCP server and UI quickstart](https://developers.openai.com/plugins/build/app-quickstart),
-used to confirm the setup works. The homes features are not built yet.
+Ask *"a 3-bedroom house near Logan Square with somewhere to put a kiln"*. ChatGPT works out what that means, the server checks all 1,438,630 homes, you swipe through a few, and ChatGPT researches the best matches.
 
 ## Run it
 
-Needs Node.js 22.6 or later.
+Needs Node.js 22.13 or later, [DuckDB](https://duckdb.org), sqlite3 (included with macOS) and [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/).
 
 ```bash
-npm install
-npm start
+./demo.sh
 ```
 
-The server listens at http://localhost:8787/mcp.
+The first run builds the database from `data/homes.parquet`, which takes under a minute. It then prints a Server URL.
 
-## Test it locally
+In ChatGPT, open [Plugins](https://chatgpt.com/plugins), select the plus button, then **Add custom MCP server**. Paste the URL and choose **No authentication**. In a new chat, type `@` and pick it.
 
-With the server running, open MCP Inspector in a second terminal:
+## How it fits together
+
+| Piece | Job |
+|---|---|
+| `server.ts` | The five tools, and the instructions ChatGPT reads on connecting |
+| `src/homes.ts` | Every question asked of the data |
+| `src/aerial.ts` | Aerial photos from the USGS, kept after the first fetch |
+| `public/homes-widget.html` | The like / pass cards, and the map and results |
+| `data/` | The homes, and the scripts that built them ([details](data/README.md)) |
+
+| Tool | What it does |
+|---|---|
+| `find_place` | Turns an address, neighborhood, suburb or ZIP code into a point |
+| `search_homes` | Applies the criteria, counts what's left at each step, picks a few homes |
+| `explain_limits` | Shows what loosening each criterion would open up |
+| `show_homes` | Shows like / pass cards, or researched results on a map |
+| `learn_from_reactions` | Finds what separates likes from passes and suggests a rule |
+
+- **No skill needed.** The order of steps lives in the server's instructions and in each tool's result, so it works on accounts without skills.
+- **Nothing is stored about the user.** ChatGPT passes the criteria and likes on each call, so every tool is read-only.
+- **Claims need a source.** A web finding or for-sale label without a link is shown as unknown.
+
+## Test it
 
 ```bash
-npx @modelcontextprotocol/inspector@latest
+npm test
 ```
 
-Select **Streamable HTTP**, enter `http://localhost:8787/mcp`, and connect.
+This walks the journey against a real server. To see the cards without ChatGPT, run `npm start` and `npm run preview`, then open http://localhost:8791/?stage=sample or `?stage=results`.
+
+## Limits
+
+- Cook County only.
+- The records don't say what's for sale. ChatGPT looks that up on the web for the finalists.
+- Estimated values are rough: half land within about 10% of the sale price for condos and 17% for houses.

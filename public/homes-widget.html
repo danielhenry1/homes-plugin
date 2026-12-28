@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Nespresso homes</title>
+<style>
+  :root { color-scheme: light; --bg:#fff; --ink:#1c1b19; --soft:#66625c; --line:#e4e0d9; --tint:#f6f3ee; --brand:#7a4a2b; --on-brand:#fff; --yes:#24704a; --no:#b0432f; --maybe:#7b6a35; }
+  :root[data-theme="dark"] { color-scheme: dark; --bg:#212121; --ink:#f1efec; --soft:#b3aea6; --line:#3d3a37; --tint:#2c2a28; --brand:#d9a57f; --on-brand:#231710; --yes:#7fcfa3; --no:#ef9a88; --maybe:#d8c27a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:transparent; color:var(--ink); font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  main { max-width:720px; margin:0 auto; padding:2px; }
+  button { font:inherit; color:inherit; cursor:pointer; background:none; border:1px solid var(--line); border-radius:10px; min-height:44px; padding:8px 14px; }
+  button:focus-visible, summary:focus-visible, a:focus-visible { outline:2px solid var(--brand); outline-offset:2px; }
+  button:disabled { opacity:.5; cursor:default; }
+  .solid { background:var(--brand); border-color:var(--brand); color:var(--on-brand); font-weight:600; }
+  h2 { font-size:18px; line-height:1.3; margin:0; font-weight:650; }
+  p { margin:0; } .soft { color:var(--soft); } .small { font-size:13px; }
+  a { color:var(--brand); }
+  .head { display:flex; justify-content:space-between; gap:12px; align-items:baseline; margin-bottom:10px; }
+  .funnel { margin:0 0 12px; padding:0; list-style:none; }
+  .funnel li { display:grid; grid-template-columns:1fr auto; gap:2px 12px; font-size:13px; padding:3px 0; }
+  .funnel b { font-variant-numeric:tabular-nums; font-weight:600; }
+  details.more summary { cursor:pointer; min-height:36px; display:flex; align-items:center; gap:6px; font-size:14px; list-style:none; }
+  details.more summary::-webkit-details-marker { display:none; }
+  details.more summary::after { content:"›"; color:var(--soft); transition:transform .15s; } details.more[open] summary::after { transform:rotate(90deg); }
+  .deck { position:relative; }
+  .card { border:1px solid var(--line); border-radius:16px; overflow:hidden; background:var(--bg); touch-action:pan-y; }
+  .deck .card { cursor:grab; transition:transform .25s, opacity .25s; }
+  .deck .card.drag { transition:none; cursor:grabbing; user-select:none; }
+  .photo { position:relative; aspect-ratio:16/10; background:var(--tint); overflow:hidden; }
+  .deck .photo { aspect-ratio:21/10; }
+  .photo img { width:100%; height:100%; object-fit:cover; display:block; opacity:0; transition:opacity .4s; -webkit-user-drag:none; }
+  .photo img.on { opacity:1; }
+  .photo .wait { position:absolute; inset:0; display:grid; place-items:center; color:var(--soft); font-size:13px; text-align:center; padding:12px; }
+  .photo .pin { position:absolute; left:50%; top:50%; width:18px; height:18px; margin:-9px; border:3px solid #fff; border-radius:50%; box-shadow:0 0 0 2px rgba(0,0,0,.55); }
+  .photo .credit, .map .credit { position:absolute; right:6px; bottom:6px; font-size:11px; background:rgba(0,0,0,.6); color:#fff; padding:1px 6px; border-radius:4px; }
+  .map .credit a { color:#fff; }
+  .stamp { position:absolute; top:14px; padding:4px 12px; border-radius:8px; font-weight:700; font-size:18px; opacity:0; color:#fff; }
+  .stamp.y { left:14px; background:#24704a; } .stamp.n { right:14px; background:#b0432f; }
+  .body { padding:14px 16px 16px; }
+  .facts { display:flex; flex-wrap:wrap; gap:2px 14px; margin:6px 0 10px; font-size:14px; }
+  .checks { list-style:none; margin:0; padding:0; border-top:1px solid var(--line); }
+  .checks li { display:grid; grid-template-columns:20px 1fr auto; gap:0 8px; padding:6px 0; border-bottom:1px solid var(--line); font-size:14px; }
+  .checks .mark { font-weight:700; } .yes { color:var(--yes); } .no { color:var(--no); } .unknown { color:var(--maybe); }
+  .checks .src { font-size:12px; color:var(--soft); white-space:nowrap; padding-top:2px; }
+  .actions { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
+  .chips button { min-height:40px; padding:6px 12px; border-radius:20px; }
+  .chips button[aria-pressed="true"] { background:var(--brand); color:var(--on-brand); border-color:var(--brand); }
+  .panel { border:1px solid var(--line); border-radius:16px; padding:16px; background:var(--bg); }
+  .picked { list-style:none; margin:12px 0; padding:0; } .picked li { display:flex; gap:10px; padding:5px 0; align-items:baseline; } .picked b { width:44px; flex:none; font-size:13px; }
+  .map { position:relative; height:240px; border-radius:16px; overflow:hidden; background:var(--tint); margin-bottom:12px; border:1px solid var(--line); }
+  .map img { position:absolute; width:256px; height:256px; filter:saturate(.7); } :root[data-theme="dark"] .map img { filter:invert(1) hue-rotate(180deg) saturate(.5) brightness(.85); }
+  .dot { position:absolute; width:30px; height:30px; min-height:0; margin:-15px; padding:0; border-radius:50%; background:var(--brand); color:var(--on-brand); border:2px solid var(--bg); font-weight:700; font-size:13px; z-index:1; }
+  .dot::after { content:""; position:absolute; inset:-9px; } .dot.sel { z-index:3; transform:scale(1.25); }
+  .here { position:absolute; width:14px; height:14px; margin:-7px; border-radius:50%; background:#1b66c9; border:2px solid #fff; }
+  details.row { border:1px solid var(--line); border-radius:14px; margin-bottom:8px; background:var(--bg); overflow:hidden; }
+  .row summary { list-style:none; cursor:pointer; display:grid; grid-template-columns:28px 1fr auto; gap:0 10px; padding:12px 14px; align-items:start; }
+  .row summary::-webkit-details-marker { display:none; }
+  .row .nr { width:26px; height:26px; border-radius:50%; background:var(--tint); display:grid; place-items:center; font-weight:700; font-size:13px; }
+  .row .worth { text-align:right; } .sale { color:var(--yes); font-weight:650; }
+  .row .body { padding-top:12px; }
+  .links { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+  @media (max-width:420px) { .row summary { grid-template-columns:28px 1fr; } .row .worth { grid-column:2; text-align:left; } }
+  @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
+</style>
+</head>
+<body>
+<main id="app" aria-live="polite"><p class="soft">Finding homes</p></main>
+<script type="module">
+const ORIGIN = "__ORIGIN__";
+const app = document.querySelector("#app");
+const el = (tag, props = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v == null || v === false) continue;
+    if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (k === "class") n.className = v;
+    else if (k === "style") Object.assign(n.style, v);
+    else n.setAttribute(k, v === true ? "" : v);
+  }
+  n.append(...kids.flat().filter((x) => x != null && x !== false));
+  return n;
+};
+const num = (x) => Math.round(x).toLocaleString("en-US"), usd = (x) => "$" + num(x);
+
+// ---- MCP Apps bridge: JSON-RPC over postMessage ----
+let rpcId = 0;
+const waiting = new Map();
+const post = (m) => window.parent.postMessage({ jsonrpc: "2.0", ...m }, "*");
+const ask = (method, params) => new Promise((ok, fail) => { const id = ++rpcId; waiting.set(id, { ok, fail }); post({ id, method, params }); });
+const theme = (t) => { if (t) document.documentElement.dataset.theme = t === "dark" ? "dark" : "light"; };
+window.addEventListener("message", (e) => {
+  const m = e.data;
+  if (e.source !== window.parent || m?.jsonrpc !== "2.0") return;
+  if (m.id != null && !m.method) { const w = waiting.get(m.id); waiting.delete(m.id); return m.error ? w?.fail(m.error) : w?.ok(m.result); }
+  if (m.method === "ui/notifications/tool-result") start(m.params?.structuredContent);
+  if (m.method === "ui/notifications/host-context-changed") theme(m.params?.theme);
+  if (m.method === "ui/resource-teardown" && m.id != null) post({ id: m.id, result: {} });
+});
+const ready = ask("ui/initialize", { appInfo: { name: "nespresso-homes", version: "1.0.0" }, appCapabilities: {}, protocolVersion: "2026-01-26" })
+  .then((r) => { theme(r?.hostContext?.theme); post({ method: "ui/notifications/initialized", params: {} }); });
+ready.catch((err) => console.error("Could not connect to the chat", err));
+theme(window.openai?.theme ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+new ResizeObserver(() => { const h = Math.ceil(document.documentElement.getBoundingClientRect().height); post({ method: "ui/notifications/size-changed", params: { width: innerWidth, height: h } }); }).observe(document.body);
+
+const say = async (text) => {
+  await ready;
+  try { await ask("ui/message", { role: "user", content: [{ type: "text", text }] }); }
+  catch (err) { if (!window.openai?.sendFollowUpMessage) throw err; await window.openai.sendFollowUpMessage({ prompt: text }); }
+};
+const open = (url) => ready.then(() => ask("ui/open-link", { url })).catch(() => (window.openai?.openExternal ? window.openai.openExternal({ href: url }) : window.open(url, "_blank", "noopener")));
+const outside = (label, url) => el("button", { type: "button", onclick: () => open(url) }, label);
+
+// ---- shared pieces ----
+const specs = (h) => {
+  const whole = h.whole_building_counts ? " in the building" : "";
+  return [
+    h.type,
+    h.bedrooms != null ? `${h.bedrooms} bed${whole}` : "Bedrooms not recorded",
+    h.full_baths != null && `${h.full_baths}${h.half_baths ? ` full, ${h.half_baths} half` : ""} bath`,
+    h.living_sqft && `${num(h.living_sqft)} sq ft`,
+    h.lot_sqft && `${num(h.lot_sqft)} sq ft lot`,
+    h.year_built && `Built ${h.year_built}`,
+  ].filter(Boolean);
+};
+const worth = (h) => (h.estimated_value ? `Est. value ${usd(h.estimated_value)}` : "No value on record");
+const lastSale = (h) => h.last_sale && `Last sold ${h.last_sale.date.slice(0, 4)} for ${usd(h.last_sale.price)}`;
+const MARK = { yes: ["✓", "Meets"], no: ["✕", "Does not meet"], unknown: ["?", "Unknown"] };
+const checkList = (h) => el("ul", { class: "checks" }, h.checks.map((c) => el("li", {},
+  el("span", { class: `mark ${c.meets}`, role: "img", "aria-label": MARK[c.meets][1] }, MARK[c.meets][0]),
+  el("span", {}, c.criterion, c.detail && el("span", { class: "soft" }, `: ${c.detail}`)),
+  c.source_url ? el("a", { class: "src", href: c.source_url, onclick: (e) => { e.preventDefault(); open(c.source_url); } }, `${c.source}, see source`) : el("span", { class: "src" }, c.source))));
+const summary = (h) => {
+  const no = h.checks.filter((c) => c.meets === "no").length, un = h.checks.filter((c) => c.meets === "unknown").length;
+  return !no && !un ? `Meets all ${h.checks.length} of your criteria` : `Meets ${h.checks.length - no - un} of ${h.checks.length}${un ? `, ${un} unknown` : ""}`;
+};
+const photo = (h) => {
+  const wait = el("div", { class: "wait" }, "Fetching the view from above");
+  const img = el("img", { alt: `Aerial view of ${h.address}`, draggable: "false" });
+  img.onload = () => { img.classList.add("on"); wait.replaceWith(pin); };
+  img.onerror = () => { wait.textContent = "No aerial photo for this home"; img.remove(); };
+  img.src = `${ORIGIN}/aerial/${h.id}.jpg`;
+  const pin = el("i", { class: "pin" });
+  return el("div", { class: "photo" }, img, wait, el("span", { class: "credit" }, "Photo: USGS"));
+};
+
+// ---- like / pass deck ----
+const REASONS = ["Too small", "Too big", "Yard", "Location", "Age or style", "Value"];
+function deck(data) {
+  const saved = window.openai?.widgetState;
+  const picks = new Map(saved?.picks ?? []), why = new Map(saved?.why ?? []);
+  let at = Math.min(saved?.at ?? 0, data.homes.length), sent = saved?.sent ?? false, focusNext = false;
+  const save = () => window.openai?.setWidgetState?.({ picks: [...picks], why: [...why], at, sent });
+  const steps = data.funnel.length > 1 && el("details", { class: "more", style: { marginBottom: "6px" } },
+    el("summary", {}, el("span", {}, el("strong", {}, num(data.matches)), ` of ${num(data.funnel[0].homes)} homes fit`)),
+    el("ul", { class: "funnel" }, data.funnel.map((f) => el("li", {}, el("span", {}, f.step), el("b", {}, num(f.homes))))));
+
+  const draw = () => {
+    save();
+    if (at >= data.homes.length) return finish();
+    const h = data.homes[at];
+    const yes = el("span", { class: "stamp y" }, "Like"), no = el("span", { class: "stamp n" }, "Pass");
+    const pic = photo(h); pic.append(yes, no);
+    const card = el("article", { class: "card" }, pic, el("div", { class: "body" },
+      el("h2", {}, h.address), el("p", { class: "soft" }, h.area, h.miles_away != null ? `, ${h.miles_away} miles away` : ""),
+      el("div", { class: "facts" }, specs(h).map((s) => el("span", {}, s))),
+      el("p", { style: { marginBottom: "10px" } }, el("strong", {}, worth(h)), lastSale(h) && el("span", { class: "soft" }, `. ${lastSale(h)}`)),
+      el("details", { class: "more" }, el("summary", {}, summary(h)), checkList(h))));
+    let done = false;
+    const choose = (v) => {
+      if (done) return; done = true;
+      picks.set(h.id, v); card.style.transform = `translateX(${v === "like" ? 120 : -120}%) rotate(${v === "like" ? 8 : -8}deg)`; card.style.opacity = 0;
+      focusNext = true; setTimeout(() => { at++; draw(); }, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 220);
+    };
+    let x0 = null, dx = 0;
+    card.addEventListener("pointerdown", (e) => { if (e.button === 0 && !e.target.closest("a,button,summary")) { x0 = e.clientX; dx = 0; } });
+    card.addEventListener("pointermove", (e) => {
+      if (x0 == null) return; dx = e.clientX - x0;
+      if (Math.abs(dx) < 6) return;
+      card.setPointerCapture(e.pointerId); card.classList.add("drag");
+      card.style.transform = `translateX(${dx}px) rotate(${dx / 40}deg)`;
+      yes.style.opacity = Math.max(0, Math.min(1, dx / 90)); no.style.opacity = Math.max(0, Math.min(1, -dx / 90));
+    });
+    const drop = (e) => {
+      if (x0 == null) return; x0 = null; card.classList.remove("drag");
+      if (e.type === "pointerup" && Math.abs(dx) > 90) return choose(dx > 0 ? "like" : "pass");
+      card.style.transform = ""; yes.style.opacity = no.style.opacity = 0;
+    };
+    card.addEventListener("pointerup", drop); card.addEventListener("pointercancel", drop);
+    const like = el("button", { type: "button", class: "solid", onclick: () => choose("like") }, "Like");
+    app.replaceChildren(
+      el("div", { class: "head" }, el("h2", {}, "Are these about right?"), el("span", { class: "soft small" }, `${at + 1} of ${data.homes.length}`)),
+      ...(at === 0 ? [data.reading && el("p", { class: "soft", style: { marginBottom: "10px" } }, data.reading), steps].filter(Boolean) : []),
+      el("div", { class: "deck", style: { overflow: "hidden", borderRadius: "16px" } }, card),
+      el("div", { class: "actions" }, el("button", { type: "button", onclick: () => choose("pass") }, "Pass"), like),
+      ...(at > 0 ? [el("button", { type: "button", style: { border: 0, marginTop: "4px" }, onclick: () => { at--; picks.delete(data.homes[at].id); draw(); } }, "Back to the last one")] : []));
+    if (focusNext) like.focus({ preventScroll: true });
+  };
+
+  const finish = () => {
+    const by = (v) => data.homes.filter((h) => picks.get(h.id) === v), liked = by("like"), passed = by("pass");
+    const chosen = new Set(why.get("all") ?? []);
+    const problem = el("p", { class: "no", role: "alert" });
+    const send = el("button", { type: "button", class: "solid", disabled: sent, onclick: async () => {
+      send.disabled = true; send.textContent = "Sending"; problem.textContent = "";
+      const list = (hs) => hs.map((h) => `${h.address} (${h.id})`).join("; ") || "none";
+      try {
+        await say(`I liked: ${list(liked)}. I passed on: ${list(passed)}.${chosen.size ? ` What put me off: ${[...chosen].join(", ").toLowerCase()}.` : ""} What do you notice?`);
+        sent = true; send.textContent = "Sent"; save();
+      } catch { send.disabled = false; send.textContent = "Use these to refine"; problem.textContent = "That didn't send. Try again, or type your picks in the chat."; }
+    } }, sent ? "Sent" : "Use these to refine");
+    app.replaceChildren(el("section", { class: "panel" },
+      el("h2", {}, liked.length ? `You liked ${liked.length} of ${data.homes.length}` : "None of these, then"),
+      el("ul", { class: "picked" }, data.homes.map((h) => el("li", {}, el("b", { class: picks.get(h.id) === "like" ? "yes" : "no" }, picks.get(h.id) === "like" ? "Like" : "Pass"), el("span", {}, h.address, el("span", { class: "soft" }, `, ${h.area}`))))),
+      passed.length ? el("p", {}, "What put you off? Optional.") : null,
+      passed.length ? el("div", { class: "chips" }, REASONS.map((r) => el("button", { type: "button", "aria-pressed": String(chosen.has(r)), onclick: (e) => {
+        chosen.has(r) ? chosen.delete(r) : chosen.add(r); why.set("all", [...chosen]); e.currentTarget.setAttribute("aria-pressed", String(chosen.has(r))); save();
+      } }, r))) : null,
+      el("div", { class: "actions" }, el("button", { type: "button", onclick: () => { at = 0; sent = false; picks.clear(); why.clear(); draw(); } }, "Start over"), send), problem));
+    if (focusNext) send.focus({ preventScroll: true });
+  };
+  draw();
+}
+
+// ---- results: map and list ----
+function map(homes, center, pick) {
+  const box = el("div", { class: "map" });
+  const place = () => {
+    const W = box.clientWidth, H = box.clientHeight; if (!W) return;
+    const all = [...homes, ...(center ? [center] : [])];
+    const X = (lon, z) => ((lon + 180) / 360) * 256 * 2 ** z, Y = (lat, z) => ((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * 256 * 2 ** z;
+    let z = 16; const span = (f, k, z) => { const v = all.map((h) => f(h[k], z)); return [Math.min(...v), Math.max(...v)]; };
+    for (; z > 8; z--) { const [a, b] = span(X, "longitude", z), [c, d] = span(Y, "latitude", z); if (b - a <= W - 70 && d - c <= H - 70) break; }
+    const [a, b] = span(X, "longitude", z), [c, d] = span(Y, "latitude", z), left = (a + b - W) / 2, top = (c + d - H) / 2;
+    const kids = [];
+    for (let x = Math.floor(left / 256); x * 256 < left + W; x++) for (let y = Math.floor(top / 256); y * 256 < top + H; y++)
+      kids.push(el("img", { alt: "", src: `https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/${z}/${y}/${x}`, style: { left: `${x * 256 - left}px`, top: `${y * 256 - top}px` }, onerror: (e) => e.target.remove() }));
+    if (center) kids.push(el("i", { class: "here", title: center.label, style: { left: `${X(center.longitude, z) - left}px`, top: `${Y(center.latitude, z) - top}px` } }));
+    // nudge neighbors apart so every number can be read and tapped
+    const at = homes.map((h, i) => [X(h.longitude, z) - left + i * 0.01, Y(h.latitude, z) - top]);
+    for (let k = 0; k < 40; k++) for (let i = 0; i < at.length; i++) for (let j = 0; j < i; j++) {
+      const dx = at[i][0] - at[j][0], dy = at[i][1] - at[j][1], d = Math.hypot(dx, dy) || 0.01;
+      if (d < 32) { const m = (32 - d) / 2 / d; at[i][0] += dx * m; at[i][1] += dy * m; at[j][0] -= dx * m; at[j][1] -= dy * m; }
+    }
+    homes.forEach((h, i) => kids.push(el("button", { type: "button", class: "dot", "data-i": i, "aria-label": `${i + 1}, ${h.address}`, onclick: () => pick(i), style: { left: `${at[i][0]}px`, top: `${at[i][1]}px` } }, String(i + 1))));
+    kids.push(el("span", { class: "credit" }, "Map: USGS"));
+    box.replaceChildren(...kids);
+  };
+  new ResizeObserver(place).observe(box);
+  return box;
+}
+const STATUS = { for_sale: "For sale", pending: "Sale pending", recently_sold: "Recently sold", not_listed: "No listing found" };
+function results(data) {
+  const rows = [];
+  const pick = (i) => { rows.forEach((r, j) => (r.open = j === i)); rows[i].scrollIntoView({ block: "nearest", behavior: "smooth" }); };
+  const theMap = map(data.homes, data.center, pick);
+  data.homes.forEach((h, i) => {
+    const l = h.listing;
+    const body = el("div", {});
+    const row = el("details", { class: "row", ontoggle: () => {
+      if (row.open && !body.firstChild) body.append(photo(h), el("div", { class: "body" },
+        el("div", { class: "facts", style: { marginTop: 0 } }, specs(h).map((s) => el("span", {}, s))),
+        checkList(h),
+        el("p", { class: "soft small", style: { marginTop: "10px" } }, [lastSale(h), h.estimate_from && `estimate based on its ${h.estimate_from}`].filter(Boolean).join("; ")),
+        el("div", { class: "links" }, l?.source_url && outside(l.status === "for_sale" ? "See the listing" : "See the source", l.source_url),
+          outside("Street View", `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${h.latitude},${h.longitude}`))));
+      theMap.querySelector(`[data-i="${i}"]`)?.classList.toggle("sel", row.open);
+    } }, el("summary", {}, el("span", { class: "nr" }, String(i + 1)),
+      el("span", {}, el("strong", {}, h.address), el("br"), el("span", { class: "soft small" }, `${h.area}. ${summary(h)}`)),
+      el("span", { class: "worth" }, l && el("span", { class: l.status === "for_sale" ? "sale" : "soft small" }, STATUS[l.status] + (l.price ? ` ${usd(l.price)}` : "")), l && el("br"), el("span", { class: l?.status === "for_sale" ? "soft small" : "" }, worth(h)))), body);
+    rows.push(row);
+  });
+  app.replaceChildren(
+    el("div", { class: "head" }, el("h2", {}, `${data.homes.length} home${data.homes.length === 1 ? "" : "s"} worth a look`), el("span", { class: "soft small" }, `of ${num(data.matches)} that fit`)),
+    theMap, ...rows,
+    ...(data.matches > data.homes.length ? [(() => { const b = el("button", { type: "button", style: { width: "100%" }, onclick: async () => { b.disabled = true; try { await say("These look right. Go wider and check more homes like them."); b.textContent = "Asked for more"; } catch { b.disabled = false; b.textContent = "That didn't send. Try again"; } } }, "Check more like these"); return b; })()] : []),
+    el("p", { class: "soft small", style: { margin: "10px 2px" } }, "Estimates are rough and typically 10 to 17% off. County records are from 2025, so recent work may be missing."));
+}
+
+let shown = "";
+function start(data) {
+  if (!data?.homes?.length) return;
+  const key = JSON.stringify([data.stage, data.homes.map((h) => h.id)]);
+  if (key === shown) return; shown = key;
+  data.stage === "results" ? results(data) : deck(data);
+}
+start(window.openai?.toolOutput);
+</script>
+</body>
+</html>
