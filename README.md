@@ -36,7 +36,10 @@ At any point, ask for **20 likely matches** or to **export all maybes**.
 
 The server checks all 1,438,630 homes against the records, ChatGPT researches what records can't answer, you swipe through a few that pass both, and then you get 20 likely matches.
 
-The **[product walkthrough](WALKTHROUGH.md)** covers the decisions, three example searches, the limits and what's next. The rest of this page is for running and changing the code.
+- **[Product walkthrough](WALKTHROUGH.md):** the user research, the decisions, three example searches, the limits and what's next.
+- **[Tech spec](TECH-SPEC.md):** how the server works and how it guides ChatGPT.
+
+The rest of this page is for running and changing the code.
 
 ## Run your own copy
 
@@ -133,4 +136,4 @@ This walks the journey against a real server. To see the cards without ChatGPT, 
 - The server checks that a web finding has a link, not that the page supports it.
 - Estimated values are rough: half land within about 10% of the sale price for condos and 17% for houses.
 
-More on limits, fair housing and privacy is in the [walkthrough](WALKTHROUGH.md#6-limits-risks-and-how-id-measure-it).
+More on limits is in the [walkthrough](WALKTHROUGH.md#known-limits) and the [tech spec](TECH-SPEC.md#known-limits).

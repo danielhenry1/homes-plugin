@@ -1,89 +1,119 @@
-# Camelot: product walkthrough
+# Camelot Walkthrough
 
 Find any home, for any reason.
 
-## What I heard
+## Pain Points: User Interviews
 
-I informally interviewed five recent home buyers.
+I informally interviewed five recent home buyers, and found a few recurring pain points:
 
-| Takeaway | In their words | In this version? |
-|---|---|---|
-| What mattered didn't fit a filter | "How do you search for a house that has 'place for [name] to put his kiln'?" | Yes |
-| They learned their preferences through trial and error | "I didn't know how much I cared about trees in the yard until we started comparing" | Yes |
-| The search outgrew aggregators | "There was a lot that just never made it to Zillow." | Yes, homes are included whether or not they're listed |
-| Speed mattered once something was listed | "I thought booking within 30 min of the showing going live would be enough, but no." | No, it needs live listings. See [what's next](#7-what-id-do-next) |
+#### What matters to home buyers doesn’t fit in a filter
+
+*“How do you search for a house that has ‘place for Griffin to put his kiln’?”*
+
+#### Home buyers learned their preferences through trial and error
+
+*“I didn’t know how much I cared about trees in the yard until we started searching”*
+
+*“I thought I loved the house, but I really just loved the stone entryway”*
+
+#### The search outgrew aggregators
+
+*“There was a lot that just never made it to Zillow.”*
+
+*“I ended up buying a for sale by owner home I drove past on the way to dinner”*
 
 ## Baseline decisions
 
-### A database plus an LLM
+### A database plus an LLM can solve the above pain points through search
 
-A database can go broad, an LLM allows for customization. Together they can be both exhaustive and specific.
+An LLM enables a search to go beyond standard filters (pain point 1)
 
-1. **ChatGPT** translates a prompt into objective and subjective search criteria
-2. **The database** returns an exhaustive list of homes that meet the objective criteria
-3. **ChatGPT** researches only the few that are left standing to give users a list
+A database means every home on record gets checked, listed or not (pain point 3)
+
+The LLM + Camelot interface helps users express and define their preferences (pain point 2)
 
 ### Focus on product experience, not completeness or infrastructure
 
 This demo only covers Cook County (Chicago and suburbs). The county publishes strong public data, so cleaning went quickly and the time went into the product. I know how gnarly geography and public data can be from Numeral, and wanted to focus this build on product experience.
 
-Further, I used a simple SQLite database. At scale, we would have to upgrade this, probably to something with native geography tooling like PostGIS.
+Further, I used a simple SQLite database, hosted on Fly.io. At scale, we would have to upgrade this, probably to something with native geography tooling like PostGIS.
 
 ## The product
 
-The user flow is fairly straightforward
+The user flow is fairly straightforward:
+
+![Product flow: the user prompts, Camelot search translates the prompt, searches the database and validates a sample, then the user refines, which loops back to the search or leads on to finding many matches and displaying results](docs/product-flow.png)
 
 | Step | Who does it | What happens |
-|---|---|---|
-| 1. Prompt | You | Say what you want in your own words |
-| 2. Objective refine | Camelot | Checks the records and shows how many homes are left after each criterion |
-| 3. Subjective refine | ChatGPT | Researches what the records can't answer, with a link for each finding |
-| 4. User refine | You | Like or pass on up to four homes that meet every criterion |
-| 5. Display results | Camelot | Present a map and export of homes that fit |
+| --- | --- | --- |
+| User Prompts | User | Say what you’re looking for, anything! |
+| Translate prompt | ChatGPT | Camelot instructs the LLM to parse the prompt into specific criteria |
+| Objective criteria search | Camelot | Checks the database records and filters against all objective criteria (location, budget, bedrooms, bathrooms) |
+| Subjective criteria validation | ChatGPT | Researches what the database can’t answer. Camelot only counts a finding as confirmed if it comes with a link |
+| User refine | User | Like or pass on homes that meet every criterion |
+| Find many matches | Camelot | Once the user has validated their preferences, searches again to display a longer list of homes |
+| Display results | Camelot | Presents a map and export of homes that fit |
 
-**Getting more precise is part of the flow.** People know what they want when they see it, and refining had to be fast and fun. You like or pass on a few cards, and can say what put you off in one tap. "Bad photo" is one of the options, and it never counts against the home itself. Camelot looks for what separates your likes from your passes, suggests a rule, and asks before using it.
+## Key decisions and product choices
 
-**Maps and images are built in.** Cards show Google Street View, and results sit on a map you can move around and search again from. Images and visuals are necessary for subjective preference building.
+#### **Getting more precise is part of the flow**
 
-**Any tier of ChatGPT works** I put the instructions and flow in Camelot vs ChatGPT Skills to ensure it works on a free tier.
+People know what they want when they see it. “Like” or “Pass” on a card with key facts and images of the home makes this fast and fun. This is iterative information that gets passed back into Camelot.
 
-**The cards explain themselves.** ChatGPT always places cards above its reply. So the cards open with how the request was read, how many homes fit and what to do next, and the reply underneath stays short.
+#### Focus just on one county
 
-**Exhaustive for the search, human for the choice.** You can ask for **20 likely matches** to look through, or **export all maybes**: every home that still fits, minus the ones you passed on.
+As discussed above, I wanted to focus on the product experience, not data scraping and cleaning.
 
+#### Help the user help themselves
 
-## 5. Where I steered the build
+Camelot has built-in coaching to help users refine their searches. It shows what’s limiting a search, what a change would open up, and what your likes have in common.
 
-While Claude did a lot of the legwork, I made sure the product experience was hand-designed. These are a few key decisions I made that along the way.
+#### Images and maps matter
+
+You learn a lot about a home from the visuals. I put in some effort to upgrade from simple USGS aerial photos to the Google Street View API. Still very much MVP, but gives a sense of the home to the user
+
+#### Geography driven search
+
+Our search is generally driven by geography. (Lat/Long, addresses, neighborhoods). All users I talked to started with location. 
+
+#### Multi-point search
+
+Within the constraint of geography search, I wanted to leverage the creativity of the LLM and breadth of user prompts. I added multi-point search to allow for queries like “I want a home near a really good grocery store.” Instead of trying to build out a database of all really good grocery stores (and restaurants, and schools, and…), I decided to stay focused on homes and let the LLM translate that search criteria into a set of addresses, and query all of them in one go.
+
+#### Don’t overwhelm the user *or* the LLM
+
+The objective search can return a lot of homes. Running the subjective search on all the results would blow through an LLM usage cap. And, anyways, human users aren’t going to be able to internalize a result that is hundreds of entries long. So ChatGPT researches about a dozen candidates at a time, you react to up to four cards, and the final list is 20 homes. You can always export the full set of objective results, up to 50,000 homes.
+
+#### Build within constraints
+
+There are limits to working within ChatGPT. For example, the “like / pass” cards *have* to come at the top of the LLM’s response. This was burying some of the explanation / coaching. I can’t change the ordering, so I updated the card content to include more of the coaching.
+
+Further, I wanted Camelot to work without a paid plan, so I didn’t build any native ChatGPT skills, and kept all the instructions within Camelot.
+
+*A few more key decisions I made*
 
 | What I saw or asked | What changed |
-|---|---|
-| How does this beat ChatGPT's own search? | The core idea: a baseline dataset, so it can be precise and exhaustive |
-| How should we scope this? | Focusing on one city allows for effort to go into product vs data cleaning |
+| --- | --- |
+| We need pricing data. Try the last sale plus appreciation | Create an estimated value for nearly every home, with appreciation measured township by township |
+| How does this beat ChatGPT’s own search? | The core idea: a baseline dataset, so it can be precise and exhaustive |
 | Is the first city we picked really the best one? | Moved from Austin to Chicago for its data, then widened to all of Cook County, because we got the full county for free |
-| Refining should be fun and fast | Use like / pass cards for snap decisions|
-| Don't build our own list of places | Just enable multi-point search, let the LLM handle the customization of e.g. "find all public libraries" |
-| We need pricing data. Try the last sale plus appreciation | Create an estimated value for each home, with appreciation measured township by township |
-| Can we build for all users? | Pushed to build not through ChatGPT skills |
-| Homes I'd already seen kept coming back | The server remembers what you've seen, liked and passed on in each chat |
-| We need good pictures | Tried USGS, then upgraded to Google Street View |
-| Handle natural geography queries | Use LLM to do geography translation - no misses on misspellings or specific asks |
+| Homes I’d already seen kept coming back | The server remembers what you’ve seen, liked and passed on in each chat |
 | Cards showed homes that might not meet every wish | Users need to trust the search works for them from the first pass. Reordered the flow: research comes before the cards |
-| Does refining run a new search? | It does, and asking exposed that a criterion could silently drop out. The server now stops and names what's missing |
+| Does refining run a new search? | It does, and asking exposed that a criterion could silently drop out. The server now stops and names what’s missing |
 
+## Three examples
 
-## 4. Three examples
-
-The counts below come from running these searches on the server. In ChatGPT they can shift a little, depending on how it reads the request and which places it finds.
+Run these yourself! These are good examples to feel how Camelot works
 
 ### The kiln: turning a feeling into facts
 
-> *"A 3-bedroom house near my brother in Logan Square, with somewhere to put a kiln."*
+> *“A 3-bedroom house near my brother in Logan Square, with somewhere to put a kiln.”*
+> 
 
-No listing site has a kiln filter. ChatGPT reads it as a garage and an unfinished basement, and says so, so you can correct it.
+I haven’t found a listing site with a kiln filter. ChatGPT reads it as a garage and an unfinished basement, and says so, so you can correct it.
 
 | Step | Homes left |
-|---|---|
+| --- | --- |
 | All of Cook County | 1,438,630 |
 | Within 2 miles of Logan Square | 54,044 |
 | Houses and townhouses | 15,807 |
@@ -91,66 +121,67 @@ No listing site has a kiln filter. ChatGPT reads it as a garage and an unfinishe
 | Has a garage | 11,118 |
 | Unfinished basement | 3,685 |
 
-**The follow-up:** *"What's holding my search back?"* Add a $700,000 budget and 1,859 homes fit. Going from 2 miles to 3 opens up 2,895 more. Adding $75,000 opens up only 228. Distance matters far more than money here.
-
 ### The pool: many places in one search
 
-> *"I want to walk to a public pool. Any pool, I'm not picky. 3-bedroom house, under $500,000."*
+> *“I want to walk to a public pool. Any pool, I’m not picky. 3-bedroom house, under $500,000.”*
+> 
 
-"Near a pool" is a multi-location search. ChatGPT looks up the addresses and Camelot measures every home against all of them in one search. Results say how many places were checked, so a short list can't pass for a complete one.
+“Near a pool” is a multi-location search. ChatGPT looks up the addresses and Camelot measures every home against all of them in one search.
 
 | Step | Homes left |
-|---|---|
+| --- | --- |
 | All of Cook County | 1,438,630 |
 | Within half a mile of one of 78 public pools | 168,931 |
 | Houses and townhouses | 76,867 |
 | 3+ bedrooms | 58,425 |
 | Estimated at $500,000 or less | 38,280 |
+| *You like the one card with a big yard, and pass on the other three:* lot of 9,000 sq ft or more | 425 |
+| *You ask for the matches:* the closest to the home you liked | 20 |
 
-The 78 are the indoor and outdoor pools in the Chicago Park District's [public facilities list](https://data.cityofchicago.org/d/5yyk-qt9y). In a chat, coverage depends on how many ChatGPT finds. "Under $500,000" uses our estimated value, not an asking price.
+The budget is the last thing the prompt gives us, and 38,280 homes is still far too many. From there, your reactions do the narrowing:
 
-### The sister: I'll know it when I see it
+1. **Four cards.** They’re picked to differ in lot size. In my test run, the lots were 3,095, 3,723, 4,375 and 9,066 sq ft.
+2. **One like.** Like the 9,066 sq ft lot and pass on the rest, and Camelot spots the split: *“every liked home is 9,000 sq ft or more, and no passed home is.”* ChatGPT asks before making it a rule.
+3. **The list.** ChatGPT checks the web for homes that are for sale, then shows 20 likely matches on a map. Or export all 425.
 
-> *"I can't describe my dream home, but I'll know it when I see it. A house within a mile of my sister in Logan Square."*
+You can also just ask what would narrow it down. From 38,280, two full baths leaves 10,291 and a lot of 5,000 sq ft leaves 7,076. Indoor pools only, for swimming all winter, leaves 15,277.
 
-Almost no criteria, so the cards do the work. 4,150 houses fit. In my test run, the first four cards were from 1879, 1902, 2011 and 2024. Like the two old ones and pass on the two new ones, and the server notices before you've said it:
+The 78 are the indoor and outdoor pools in the Chicago Park District’s facilities data, last updated in 2022. In a chat, coverage depends on how many ChatGPT finds. “Walk to” is read as half a mile in a straight line, and “under $500,000” uses our estimated value.
 
-> *"The liked and passed homes split on year built: every liked home is 1905 or less, and no passed home is."*
+### The sister: I’ll know it when I see it
+
+> *“I can’t describe my dream home, but I’ll know it when I see it. A house within a mile of my sister in Logan Square.”*
+> 
+
+Almost no criteria, so the cards do the work. 4,150 houses fit. In my test run, the first four cards were from 1879, 1902, 2011 and 2024. Like the two old ones and pass on the two new ones, and the server notices before you’ve said it:
+
+> *“The liked and passed homes split on year built: every liked home is 1905 or less, and no passed home is.”*
+> 
 
 Make that a rule and 2,028 houses are left. Then finish either way: 20 likely matches on a map, or all 2,028 in a spreadsheet.
 
-It's a guess from a few taps, so ChatGPT asks first. It can spot patterns in lot size, living space, estimated value and year built. It can't yet see "character" in a photo.
+It’s a guess from a few taps, so ChatGPT asks first. It can spot patterns in lot size, living space, estimated value and year built. It can’t yet see “character” in a photo.
 
-## 6. Limits, risks and how I'd measure it
+## **Known limits**
 
-**Known limits**
+- **One county.** The experience carries over to others. The data cleaning doesn’t, because every county publishes differently.
+- **No listings feed.** For-sale status depends on what ChatGPT finds through search. This could definitely be improved.
+- **Missing records.** 74% of Chicago condos have no bedroom count. They’re counted separately as unknown, not quietly dropped.
+- **Rough property values.** Tested against 2026 sales, the typical miss was 10 to 11% for condos and 16 to 17% for houses and small buildings. Good enough to filter by budget, not to price a home.
 
-- **One county.** The experience carries over to others. The data cleaning doesn't, because every county publishes differently.
-- **No listings feed.** For-sale status depends on what ChatGPT finds on the web. This could definitely be improved.
-- **Missing records.** 74% of Chicago condos have no bedroom count. They're counted separately as unknown, not quietly dropped.
-- **Rough values.** Tested against 2026 sales, the typical miss was 10 to 11% for condos and 16 to 17% for houses. Good enough to filter by budget, not to price a home.
-- **Links aren't proof.** The server checks that a finding has a link, not that the page supports it.
-- **ChatGPT runs the steps.** The server can refuse a bad call, but it can't force a thorough web search.
-- **Short memory.** Likes and export links are lost when the server restarts.
-
-**Fair housing.** "Good neighborhood" can turn into steering by race, religion or family status. There's no filter for who lives somewhere, and ChatGPT is told to stick to facts about the home and place.
-
-**Privacy.** People live in these homes and didn't list them. Owner names were never loaded, and ChatGPT is told not to help work out who lives in a home or whether it's empty.
-
-**How I'd measure success.** None of this is tracked yet.
+**How I’d measure success.** None of this is tracked yet.
 
 | Question | Measure |
-|---|---|
+| --- | --- |
 | Does it find homes people want? | Share of searches that end in a like, a list or an export |
 | Does refining work? | Like rate in the second round compared with the first |
 | Can people trust it? | Share of researched findings whose link supports the claim, checked by hand |
 | Is it worth coming back to? | People who return to a search within a week |
 
-## 7. What I'd do next
+## What I’d build next
 
-1. **Watch the market for you.** Agents that search often for new entries, beyond the standard listing sites, then notify you and help schedule viewings. This is the third thing buyers told me about, and it needs saved searches and accounts first.
-2. **Strengthen the database.** See which subjective wishes come up most, and what people tap under "What put you off?", then turn the common ones into real signals. Estimated value is the first I'd improve. Today those answers go to ChatGPT and aren't saved, so this starts with asking permission to keep them.
-3. **Make deep research cheaper.** Validating a long list of homes one web search at a time gets expensive. Beyond a better database, I'd reuse findings between users and test search tools such as Exa, Firecrawl and Perplexity on cost per confirmed home.
-4. **Look beyond OpenAI's models.** The LLM's part here isn't that complex: turn a request into criteria, then read web pages. I expect open source models could come close, and I'd test that on a fixed set of requests. The harder problem would be distribution, since ChatGPT is where the users already are.
-5. **Add more counties,** starting where public data is strong and people are asking.
-
+1. **Strengthen the database.** See which subjective wishes come up most, and what people tap under “What put you off?”, then turn the common ones into real signals. Estimated value is the first I’d improve. Today those answers go to ChatGPT and aren’t saved, so this starts with asking permission to keep them.
+2. **Make deep research cheaper.** Validating a long list of homes one web search at a time gets expensive. Beyond a better database, I’d reuse findings between users and test search tools such as Exa, Firecrawl and Perplexity on cost per confirmed home.
+3. **Look beyond OpenAI’s models.** The LLM’s part here isn’t that complex: turn a request into criteria, then read web pages. I expect open source models could come close, and I’d test that on a fixed set of requests. The harder problem would be distribution, since ChatGPT is where the users already are.
+4. **Add more counties,** once this is “working” in Chicago, starting where public data is strong and people are asking.
+5. **Watch the market for you.** Agents that search often for new entries, beyond the standard listing sites, then notify you and help schedule viewings. Buyers told me speed matters once a home is listed. This needs saved searches and accounts first.
