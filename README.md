@@ -2,36 +2,56 @@
 
 A ChatGPT plugin that finds any home in Cook County, Illinois (Chicago and its suburbs), for any reason, whether or not it's for sale.
 
-Ask *"a 3-bedroom house near Logan Square with somewhere to put a kiln"*. The server checks all 1,438,630 homes against the records, ChatGPT researches what records can't answer, you swipe through a few that pass both, and then you get 20 likely matches.
+## Set it up in your own ChatGPT
 
-**Start with the [product walkthrough](WALKTHROUGH.md)** for the decisions, three example searches, the limits and what's next. This page covers trying it and how it's built.
+It takes about two minutes, with nothing to install and no code. Use ChatGPT in a web browser on a computer, since a server can't be added from the mobile app.
 
-## Try it in ChatGPT
+1. Sign in to ChatGPT and open [chatgpt.com/plugins](https://chatgpt.com/plugins).
+2. Select the **plus button**, then **Add custom MCP server**. (An MCP server is what gives ChatGPT new tools. Camelot is one.)
+3. Fill in the form:
+   - **Name:** `Camelot`
+   - **Description:** optional, so you can leave it blank
+   - **Connection:** `https://cook-county-homes.fly.dev/mcp`
+   - **Authentication:** **No authentication**
+4. Read the risk warning. ChatGPT shows it for custom servers. If you're comfortable, tick **I understand and want to continue**.
+5. Select **Create as a plugin**, then **install** the plugin it creates.
+6. Start a **new chat**, type `@`, pick **Camelot**, and ask for a home:
 
-1. Open [Plugins](https://chatgpt.com/plugins), select the plus button, then **Add custom MCP server**.
-2. Name it Camelot, paste `https://cook-county-homes.fly.dev/mcp` and choose **No authentication**.
-3. Accept the risk warning if you're comfortable with it, select **Create as a plugin**, and install it.
-4. In a new chat, type `@`, pick Camelot, and ask for a home.
+   > A 3-bedroom house near Logan Square, with somewhere to put a kiln.
 
-It was built and tested on a free ChatGPT account. If you don't see the option to add a server, your account or workspace may not allow it.
+You should see like / pass cards with photos. Researching a request can take ChatGPT a little while. Two more to try:
 
-Some to try:
-
-- *A 3-bedroom house near Logan Square, with somewhere to put a kiln.*
 - *A 3-bedroom house under $500,000, walking distance to any public pool.*
 - *I can't describe my dream home, but I'll know it when I see it. A house within a mile of Logan Square.*
 
 At any point, ask for **20 likely matches** or to **export all maybes**.
 
-## Run it yourself
+**If something doesn't work**
 
-Needs Node.js 22.13 or later, [DuckDB](https://duckdb.org), sqlite3 (included with macOS) and [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/).
+- **No "Add custom MCP server" option?** Your plan or workspace may not allow it. [OpenAI's help page](https://help.openai.com/en/articles/12584461-developer-mode-apps-and-full-mcp-connectors-in-chatgpt-beta) lists only Business, Enterprise and Edu. Camelot was added and used on a personal Free account in December 2026, so check yours either way. On a work or school account, an admin may need to add it or give you permission.
+- **ChatGPT answers without using Camelot?** Type `@` and pick it again in your next message.
+- **Camelot was updated since you added it?** Open it in [Plugins](https://chatgpt.com/plugins), select **Refresh**, and start a new chat.
+
+## What it does
+
+The server checks all 1,438,630 homes against the records, ChatGPT researches what records can't answer, you swipe through a few that pass both, and then you get 20 likely matches.
+
+The **[product walkthrough](WALKTHROUGH.md)** covers the decisions, three example searches, the limits and what's next. The rest of this page is for running and changing the code.
+
+## Run your own copy
+
+You only need this to change Camelot or run it without the hosted server. On a Mac with [Homebrew](https://brew.sh):
 
 ```bash
+brew install node duckdb cloudflared
+git clone https://github.com/danielhenry1/homes-plugin.git
+cd homes-plugin
 ./demo.sh
 ```
 
-The first run builds the database from `data/homes.parquet`, which takes under a minute. It then prints a Server URL. Add it to ChatGPT with the steps above.
+It needs Node.js 22.13 or later, and sqlite3, which macOS includes. The first run installs the packages and builds the database from `data/homes.parquet`, which takes a few minutes at most. It then prints a Server URL. Follow the steps at the top, with that address in place of the hosted one.
+
+Keep the window open while you use it. The address is temporary and changes each time, so for a lasting one, see [Host it](#host-it).
 
 ## Turn on Street View
 
@@ -76,6 +96,16 @@ Without a key, cards show blurry aerial photos. For street photos, create a Goog
 | `GOOGLE_MAPS_API_KEY` | The Google key, as a secret |
 | `PUBLIC_URL` | The public address, such as `https://homes.example.com`, with no slash at the end |
 | `PORT` | Most hosts set this. Otherwise 8080 |
+
+`fly.toml` has the [Fly.io](https://fly.io) settings the hosted server uses. To deploy your own, change `app` and `PUBLIC_URL` in it to a name of your choosing, then run:
+
+```bash
+fly apps create your-app-name
+fly secrets set GOOGLE_MAPS_API_KEY=your-key   # optional
+fly deploy --ha=false
+```
+
+Pushing to GitHub doesn't deploy anything. It only checks that the image builds and can search.
 
 - **Size:** the database is about 780 MB on disk. Plan for 1 GB of memory and 3 GB of disk.
 - **One copy only.** Likes, passes, research and export links live in memory, so a second copy wouldn't see them, and a restart or sleep clears them.
