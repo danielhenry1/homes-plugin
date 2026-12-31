@@ -99,12 +99,15 @@ No listing site has a kiln filter. ChatGPT reads it as a garage and an unfinishe
 
 "Near a pool" is a multi-location search. ChatGPT looks up the addresses and Camelot measures every home against all of them in one search. Results say how many places were checked, so a short list can't pass for a complete one.
 
-| Pools checked | Homes within half a mile that fit |
+| Step | Homes left |
 |---|---|
-| 5 | 3,947 |
-| 76 | 38,742 |
+| All of Cook County | 1,438,630 |
+| Within half a mile of one of 78 public pools | 168,931 |
+| Houses and townhouses | 76,867 |
+| 3+ bedrooms | 58,425 |
+| Estimated at $500,000 or less | 38,280 |
 
-The 76 are the indoor and outdoor pools in the Chicago Park District's public facilities list. In a chat, coverage depends on how many ChatGPT finds. "Under $500,000" uses our estimated value, not an asking price.
+The 78 are the indoor and outdoor pools in the Chicago Park District's [public facilities list](https://data.cityofchicago.org/d/5yyk-qt9y). In a chat, coverage depends on how many ChatGPT finds. "Under $500,000" uses our estimated value, not an asking price.
 
 ### The sister: I'll know it when I see it
 
